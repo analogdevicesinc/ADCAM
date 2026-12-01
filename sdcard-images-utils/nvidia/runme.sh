@@ -3,7 +3,7 @@
 # NVIDIA Jetson Orin Nano ToF ADSD3500 Build Script
 #
 # Description: Builds custom Linux kernel with ADI ToF camera support for
-#              NVIDIA Jetson Orin Nano (JetPack 7.2, L4T 39.2)
+#              NVIDIA Jetson Orin Nano (JetPack 7.2.1, L4T 39.2.1)
 #
 # Usage: ./runme.sh <sdk_version> <tof_branch_name>
 #        Example: ./runme.sh 2.0.0 main
@@ -19,8 +19,8 @@
 #   5 - Archive error
 #
 # Author: Analog Devices Inc.
-# Version: 4.0
-# Date: 2026-07-22
+# Version: 5.0
+# Date: 2026-12-01
 #===============================================================================
 
 set -euo pipefail
@@ -29,17 +29,17 @@ set -euo pipefail
 # CONFIGURATION
 #===============================================================================
 
-readonly SCRIPT_VERSION="4.0"
+readonly SCRIPT_VERSION="5.0"
 readonly ROOTDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly START_TIME=$(date +%s)
 
 # Build configuration
 readonly TOOLCHAIN_URL="https://developer.nvidia.com/downloads/embedded/L4T/r38_Release_v2.0/release/x-tools.tbz2"
-readonly JETSON_LINUX_URL="https://developer.nvidia.com/downloads/embedded/L4T/r39_Release_v2.0/release/Jetson_Linux_R39.2.0_aarch64.tbz2"
-readonly RELEASE_TAG="jetson_39.2_GA"
+readonly JETSON_LINUX_URL="https://developer.nvidia.com/downloads/embedded/L4T/r39_Release_v2.1/release/Jetson_Linux_R39.2.1_aarch64.tbz2"
+readonly RELEASE_TAG="jetson_39.2.1"
 readonly KERNEL_VERSION="6.8.12-adi-1021-tegra"
-readonly JETPACK_VERSION="7.2"
-readonly L4T_VERSION="39.2"
+readonly JETPACK_VERSION="7.2.1"
+readonly L4T_VERSION="39.2.1"
 
 # Component list for patching
 readonly COMPONENTS="nv-public kernel-noble nvidia-oot"
