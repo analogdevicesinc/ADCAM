@@ -173,10 +173,12 @@ There are two options for pointing these libraries:
 (aditofpython_env) analog@analog-desktop:~/dev/ADCAM$ tree ../libs
 ../libs
 ├── libtofi_compute.so
-└── libtofi_config.so
+├── libtofi_config.so
+├── libtofi_ls_compute.so
+└── libtofi_ls_config.so
 ```
 
-Lens scatter compensation uses its own build of the two libraries. Place it in a **lens_scatter** folder inside the libraries folder (e.g. `../libs/lens_scatter/`); it is installed to `lens_scatter/` next to libaditof. Both libraries are loaded at run time and can be overridden with the **ADITOF_TOFI_LIBDIR** and **ADITOF_TOFI_LENS_SCATTER_LIBDIR** environment variables. Without the lens scatter build, lens scatter compensation is unavailable and the tof-viewer and pygame example do not offer it.
+Lens scatter compensation uses its own build of the two libraries, **libtofi_ls_compute.so** and **libtofi_ls_config.so**. Place them in the same libraries folder (e.g. `../libs/`); they are installed next to libaditof. Both libraries are loaded at run time and can be overridden with the **ADITOF_TOFI_LIBDIR** and **ADITOF_TOFI_LENS_SCATTER_LIBDIR** environment variables. Without the lens scatter build, lens scatter compensation is unavailable and the tof-viewer and pygame example do not offer it.
 
 ### 2. Cloning the Repo
 
