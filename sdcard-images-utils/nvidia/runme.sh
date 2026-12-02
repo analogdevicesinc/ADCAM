@@ -221,6 +221,18 @@ init_environment() {
     log_success "Environment initialized"
 }
 
+# Jetson BSP/kernel source archives from NVIDIA ship some files and
+# directories as read-only (e.g. mode 444/555) to protect pristine sources.
+# Without write permission on those directories, a later `rm -rf build` by
+# the same non-root user fails with "Permission denied" even though every
+# file is owned by that user. Restore owner write permission recursively so
+# the build directory can always be removed without sudo.
+fix_build_permissions() {
+    if [[ -n "${BUILD_DIR}" && -d "${BUILD_DIR}" ]]; then
+        chmod -R u+w "${BUILD_DIR}" 2>/dev/null || log_warning "Failed to restore write permissions on ${BUILD_DIR}"
+    fi
+}
+
 #===============================================================================
 # BUILD FUNCTIONS
 #===============================================================================
@@ -768,6 +780,11 @@ main() {
 
 # Trap errors
 trap 'error_exit "Script interrupted or failed at line $LINENO" ${EXIT_BUILD_ERROR}' ERR INT TERM
+
+# Always restore write permissions on the build directory before exiting,
+# whether the script succeeds, fails, or is interrupted, so it can be
+# deleted afterwards without sudo.
+trap 'fix_build_permissions' EXIT
 
 # Execute main function
 main "$@"
