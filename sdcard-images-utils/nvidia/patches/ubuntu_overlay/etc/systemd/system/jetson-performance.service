@@ -1,9 +1,12 @@
 [Unit]
 Description=Jetson Orin Nano Max Performance Mode
-After=usb-gadget.target
+# nvpower/nvpmodel reset the CPU governor and frequency limits, so run after them
+After=usb-gadget.target nvpower.service nvpmodel.service
 
 [Service]
 Type=oneshot
+# nvpmodel and jetson_clocks need the nvgpu driver to be probed
+ExecStartPre=-/usr/bin/timeout 30 /bin/sh -c 'until [ -e /dev/nvhost-gpu ]; do sleep 1; done'
 ExecStart=/usr/share/systemd/jetson-perf.sh
 RemainAfterExit=yes
 
