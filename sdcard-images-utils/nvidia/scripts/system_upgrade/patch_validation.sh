@@ -142,17 +142,63 @@ function validate_boot_device_detection() {
         return 1
     fi
 
-    if grep -q "PARTUUID" "${extlinux_conf_file}"; then
-        boot_device_type="ssd"
-        partuuid=$(grep -oP '(?<=PARTUUID=).{36}' "${extlinux_conf_file}" | head -n 1)
-        print_pass "Boot device: SSD (NVMe) with PARTUUID: ${partuuid}"
-    elif grep -q "root=/dev/mmcblk0p1" "${extlinux_conf_file}"; then
-        boot_device_type="sdcard"
-        print_pass "Boot device: microSD card (root=/dev/mmcblk0p1)"
-    else
-        print_fail "Unable to determine boot device type"
+    # Only inspect the APPEND line of the active DEFAULT label. extlinux.conf
+    # keeps other labels (e.g. the factory "primary" entry, which always uses
+    # root=PARTUUID=... even on microSD images), so grepping the whole file
+    # for "PARTUUID" can match an inactive label and misreport the boot device.
+    local default_label append_line
+    default_label=$(grep -oP '^DEFAULT\s+\K.*' "${extlinux_conf_file}" | head -n 1)
+
+    if [[ -z "${default_label}" ]]; then
+        print_fail "Unable to determine DEFAULT boot label in extlinux.conf"
         return 1
     fi
+
+    append_line=$(awk -v label="${default_label}" '
+        $1 == "LABEL" && $2 == label { found=1; next }
+        $1 == "LABEL" && found { found=0 }
+        found && /APPEND/ { print; exit }
+    ' "${extlinux_conf_file}")
+
+    if [[ -z "${append_line}" ]]; then
+        print_fail "Unable to locate APPEND line for DEFAULT label '${default_label}'"
+        return 1
+    fi
+
+    root_arg=$(echo "${append_line}" | grep -oP 'root=\K\S+')
+    if [[ -z "${root_arg}" ]]; then
+        print_fail "Unable to determine root= argument for DEFAULT label '${default_label}'"
+        return 1
+    fi
+
+    # root= can name the partition directly (/dev/mmcblkXpY, /dev/nvme0n1pY)
+    # or indirectly via PARTUUID. The Jetson flashing tool uses PARTUUID for
+    # every boot media type (microSD, eMMC, NVMe alike), so its presence does
+    # NOT by itself imply NVMe/SSD. Resolve it to the real device node before
+    # classifying the physical boot media.
+    local resolved_device="${root_arg}"
+    if [[ "${root_arg}" == PARTUUID=* ]]; then
+        resolved_device=$(blkid -t "${root_arg}" -o device 2>/dev/null)
+        if [[ -z "${resolved_device}" ]]; then
+            print_warning "Could not resolve ${root_arg} to a device node via blkid; falling back to current root filesystem"
+            resolved_device=$(findmnt -n -o SOURCE / 2>/dev/null)
+        fi
+    fi
+
+    case "${resolved_device}" in
+        /dev/nvme*)
+            boot_device_type="ssd"
+            print_pass "Boot device: SSD (NVMe) - ${resolved_device} (root=${root_arg})"
+            ;;
+        /dev/mmcblk*)
+            boot_device_type="sdcard"
+            print_pass "Boot device: microSD card - ${resolved_device} (root=${root_arg})"
+            ;;
+        *)
+            print_fail "Unable to determine boot device type from DEFAULT label '${default_label}' (root=${root_arg}, resolved=${resolved_device:-none})"
+            return 1
+            ;;
+    esac
 
     return 0
 }
@@ -177,15 +223,20 @@ function validate_extlinux_config() {
         fi
     done
 
-    # Verify correct root device in APPEND lines
+    # Verify correct root device in APPEND lines. Use the exact root=
+    # argument detected from the DEFAULT label (validate_boot_device_detection)
+    # rather than guessing a fixed format from boot_device_type, since
+    # PARTUUID= is used for both microSD and NVMe boot media on this platform.
     local expected_root_pattern
-    if [[ "${boot_device_type}" == "ssd" ]]; then
+    if [[ -n "${root_arg:-}" ]]; then
+        expected_root_pattern="root=${root_arg}"
+    elif [[ "${boot_device_type}" == "ssd" ]]; then
         expected_root_pattern="root=PARTUUID="
     else
         expected_root_pattern="root=/dev/mmcblk0p1"
     fi
 
-    if grep "APPEND" "${extlinux_conf_file}" | grep -q "${expected_root_pattern}"; then
+    if grep "APPEND" "${extlinux_conf_file}" | grep -q -- "${expected_root_pattern}"; then
         print_pass "Root device correctly configured in APPEND lines"
     else
         print_fail "Root device not correctly configured in APPEND lines"
