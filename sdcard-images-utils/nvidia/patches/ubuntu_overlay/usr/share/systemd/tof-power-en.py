@@ -42,7 +42,7 @@ except ImportError:  # pragma: no cover
     from smbus import SMBus
 
 # Bump on every edit - logged on every run so a stale copy on the target is obvious.
-SCRIPT_VERSION = "2026-10-27.2"
+SCRIPT_VERSION = "2026-12-03.2"
 
 # GMSL serializer helper (reads back the live GPIO_IN level on each camera reset
 # tunnel; resets are driven via direct Jetson GPIOs wired to the deserializer's
@@ -437,8 +437,10 @@ def run_gmsl_power_sequence():
         # RUN_VAUX = 1 (10ms settle required beforehand) - disabled, confirmed hardware
         # brownout: drops the serializer off the bus (see GPIO10 comment in
         # config_1_max96723A_max96726A_init.py's SERIALIZER_GPIO_PIN_TABLE)
-        input("Next: enable run_vaux. Press to continue...")
-        time.sleep(0.010)
+        print("Waiting 5 seconds before enabling RUN_VAUX")
+        time.sleep(5)
+        print("Next: enable run_vaux")
+
         set_serializer_gpio_output(bus, serializer_addr, "GMSL_RUN_VAUX", HIGH)
 
         # GMSL_TOFISP_BS0: set high for host boot and low for self boot
@@ -446,31 +448,40 @@ def run_gmsl_power_sequence():
 
         #===================== TOF =======================#
         # EN_TOFISP = 1 (15ms settle required beforehand)
-        time.sleep(0.015)
-        input("Next: enable tofisp supplies. Press to continue...")
+        print("Waiting 5 seconds before enabling TOFISP supplies")
+        time.sleep(5)
+        print("Next: enable tofisp supplies")
         set_serializer_gpio_output(bus, serializer_addr, "GMSL_EN_TOFISP", HIGH)
 
         # EN_TOF = 1 (5ms settle required beforehand)
-        time.sleep(0.005)
-        input("Next: enable tof supplies. Press to continue...")
+        print("Waiting 5 seconds before enabling TOF supplies")
+        time.sleep(5)
+        print("Next: enable tof supplies")
         set_serializer_gpio_output(bus, serializer_addr, "GMSL_EN_TOF", HIGH)
 
         # TOFISP_RST_L = 1, then settle 3ms before ADSD3500 access
-        input("Next: release 3500 RST. Press to continue...")
+        print("Waiting 5 seconds before releasing 3500 RST")
+        time.sleep(5)
+        print("Next: release 3500 RST")
         write_gpio_value(TOFISP_RST_L_GPIO, HIGH)
         time.sleep(0.003)
 
         #===================== RGB =======================#
         # EN_RGBISP = 1 & EN_RGB = 1 (15ms settle required beforehand)
 
-        time.sleep(0.015)
-        input("Next: enable RGBISP. Press to continue...")
+        print("Waiting 5 seconds before enabling RGBISP")
+        time.sleep(5)
+        print("Next: enable RGBISP")
         set_serializer_gpio_output(bus, serializer_addr, "GMSL_EN_RGBISP", HIGH)
 
-        input("Next: enable RGB. Press to continue...")
+        print("Waiting 5 seconds before enabling RGB")
+        time.sleep(5)
+        print("Next: enable RGB")
         set_serializer_gpio_output(bus, serializer_addr, "GMSL_EN_RGB", HIGH)
 
-        input("Next: release RGBISP reset. Press to continue...")
+        print("Waiting 5 seconds before releasing RGBISP reset")
+        time.sleep(5)
+        print("Next: release RGBISP reset")
         # RGBISP_RST = 1, then settle 10ms before RGB ISP access
         write_gpio_value(RGBISP_RST_GPIO, HIGH)
         time.sleep(0.010)

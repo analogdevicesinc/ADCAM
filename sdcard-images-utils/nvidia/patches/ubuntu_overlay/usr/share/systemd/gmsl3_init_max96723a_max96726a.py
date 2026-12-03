@@ -12,7 +12,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from smbus2 import SMBus, i2c_msg
 
-SCRIPT_VERSION = "2026-11-24.9"
+SCRIPT_VERSION = "2026-12-03.6"
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ SERIALIZER_REV_ID_REG = [0x00, 0x0E]
 DESERIALIZER_REG16 = [0x00, 0x10]
 DESERIALIZER_REG16_RX_RATE_12GBPS_GMSL3 = 0xC0
 DESERIALIZER_REG16_RX_RATE_MASK = 0xC0
+DESERIALIZER_REG16_RESET_SAFE_VALUE = 0xEA
 
 DESERIALIZER_REG7 = [0x00, 0x07]
 DESERIALIZER_REG7_GMSL3_D_BIT = 0x80
@@ -48,9 +49,23 @@ DESERIALIZER_CTRL1_RESET_ONESHOT_D_BIT = 0x08
 
 DESERIALIZER_BACKTOP4_REG = [0x04, 0x04]
 DESERIALIZER_CSI_OUT_EN_BIT = 0x08
+DESERIALIZER_BACKTOP4_CSI_OUT_ENABLE_VALUE = 0x09
 
 DESERIALIZER_DEC_EN_REG = [0x00, 0x29]
 DESERIALIZER_DEC_EN_DISABLE_VALUE = 0x00
+
+DESERIALIZER_IDLE_ERR_REG = [0x00, 0x2F]
+DESERIALIZER_IDLE_ERR_DISABLE_VALUE = 0x00
+DESERIALIZER_EOM_ERR_REG = [0x00, 0x2B]
+DESERIALIZER_EOM_ERR_DISABLE_VALUE = 0x04
+
+DESERIALIZER_STICKY_STATUS1_REG = [0x00, 0x2C]
+DESERIALIZER_STICKY_STATUS2_REG = [0x00, 0x3D]
+DESERIALIZER_STICKY_STATUS3_REG = [0x09, 0x8C]
+DESERIALIZER_FEC_DIS_STATUS_REG = [0x11, 0x2D]
+
+DESERIALIZER_STREAM_ALL_REG = [0x00, 0xF5]
+DESERIALIZER_STREAM_ALL_DISABLE_VALUE = 0x00
 
 DESERIALIZER_HEARTBEAT_TIMEOUT_REG = [0x01, 0xE0]
 DESERIALIZER_HEARTBEAT_TIMEOUT_MAX = 0xFF
@@ -124,7 +139,7 @@ DESERIALIZER_MIPI_FREQ_MBPS = {
     DESERIALIZER_MIPI_FREQ_2500MBPS: 2500,
 }
 
-DESERIALIZER_MIPI_OUTPUT_FREQ = DESERIALIZER_MIPI_FREQ_1000MBPS
+DESERIALIZER_MIPI_OUTPUT_FREQ = DESERIALIZER_MIPI_FREQ_1500MBPS
 
 DESERIALIZER_MIPI_FREQ_CHOICES = {
     "800": DESERIALIZER_MIPI_FREQ_800MBPS,
@@ -187,7 +202,7 @@ DESERIALIZER_DPLL0_CTRL1_REG = [0x1D, 0x00]
 
 DESERIALIZER_MIPI_FREQ_CTRL1_REG = [0x09, 0x8F]
 
-DESERIALIZER_MIPI_OUTPUT_FREQ_RGB = DESERIALIZER_MIPI_FREQ_1000MBPS
+DESERIALIZER_MIPI_OUTPUT_FREQ_RGB = DESERIALIZER_MIPI_FREQ_2500MBPS
 
 DESERIALIZER_MIPI_TX54_CTRL1_REG = [0x0A, 0x19]
 DESERIALIZER_MIPI_TX54_DESKEW_TUN_SRC_PIPE1 = 0x01
@@ -207,6 +222,16 @@ SERIALIZER_VIDEO_TX_REG = [0x20, 0x03]
 SERIALIZER_VIDEO_TX_CTRL1_REG = [0x21, 0x03]
 SERIALIZER_VIDEO_TX_LIMITED_HEARTBEAT_BIT = 0x04
 
+SERIALIZER_STREAM_ID_0_REG = [0x11, 0x62]
+SERIALIZER_STREAM_ID_0_VALUE = 0x00
+SERIALIZER_STREAM_ID_1_REG = [0x11, 0x72]
+SERIALIZER_STREAM_ID_1_VALUE = 0x01
+
+SERIALIZER_PKT_DET_TIMEOUT_REG = [0xA1, 0x13]
+SERIALIZER_PKT_DET_TIMEOUT_VALUE = 0xC2
+SERIALIZER_PKT_DET_TIMEOUT_MS_REG = [0xA1, 0x14]
+SERIALIZER_PKT_DET_TIMEOUT_MS_VALUE = 0x7F
+
 SERIALIZER_CC_CTRL_REG = [0x00, 0x01]
 SERIALIZER_CC_CTRL_I2C_PT_ENA_BIT = 0x04
 
@@ -222,6 +247,9 @@ SERIALIZER_GPIO_CFG0_TX_EN_BIT = 0x02
 SERIALIZER_GPIO_CFG0_RX_EN_BIT = 0x04
 SERIALIZER_GPIO_CFG0_OUT_BIT = 0x08
 SERIALIZER_GPIO_CFG0_OUT_TYPE_PUSH_PULL_BIT = 0x10
+# Bits 6:5 = 0b10 (pull-up) taken from the working bring-up values, not the datasheet.
+SERIALIZER_GPIO_CFG0_PULL_MASK = 0x60
+SERIALIZER_GPIO_CFG0_PULL_UP = 0x40
 SERIALIZER_GPIO_ID_MASK = 0x1F
 
 # Empirically required on hardware for GPIO0 to drive out a measurable 1.8V level.
@@ -231,7 +259,7 @@ SERIALIZER_REG1_GPIO0_DRIVE_ENABLE_VALUE = 0x90
 SERIALIZER_GPIO_PIN_TABLE = {
     0: ("GMSL_RGBISP_RST", "OUTPUT"),
     1: ("GMSL_TOFISP_RST_L", "OUTPUT"),
-    2: ("TOFISP_GMSL_INTERRUPT", "INPUT"),
+    2: ("TOFISP_GMSL_INTERRUPT", "OUTPUT"),
     3: ("Using RoR", None),
     4: ("GMSL_EN_RGB", "OUTPUT"),
     5: ("GMSL_EN_TOF", "OUTPUT"),
@@ -275,6 +303,15 @@ SERIALIZER_GPIO_TUNNEL_DRIVEN_NAMES = frozenset(
 SERIALIZER_GPIO_RESERVED_NAMES = frozenset(
     {"GMSL_SPI_SCLK", "GMSL_SPI_MOSI", "GMSL_SPI_MISO", "GMSL_SPI_IMU_CSB"})
 
+# (register, write-to-clear value, flag name) per --clear-ser-error group.
+SERIALIZER_ERROR_CLEAR_WRITES = {
+    "boot": ((0x0153, 0x04, "VDD18 error"), (0x1024, 0x20, "loss-of-lock error")),
+    "rx": ((0xA125, 0x40, "TUN PCK error"), (0x0118, 0x01, "MST_ERR")),
+}
+
+SERIALIZER_ERROR_FLAG_REGS = range(0x0120, 0x012A)
+DESERIALIZER_ERROR_FLAG_REGS = range(0x12C0, 0x12D4)
+
 
 def _i2c_write(bus: SMBus, addr: int, payload: Sequence[int], description: str = "") -> None:
     """Write `payload` to `addr` and log `description`; raises GmslConfigError on failure."""
@@ -284,7 +321,8 @@ def _i2c_write(bus: SMBus, addr: int, payload: Sequence[int], description: str =
         raise GmslConfigError(
             "I2C write to 0x{:02X} {} failed: {}".format(addr, list(payload), exc)) from exc
     if description:
-        logger.info(description)
+        reg_addr = (payload[0] << 8) | payload[1]
+        logger.info("%s [i2c 0x%02X reg 0x%04X = 0x%02X]", description, addr, reg_addr, payload[-1])
 
 
 def _i2c_read_byte(bus: SMBus, addr: int, reg_addr: Sequence[int]) -> int:
@@ -446,10 +484,6 @@ def configure_gpio_tunnel(bus: SMBus, serializer_addr: int, deser_mfp, ser_mfp,
     deser_mfp = _resolve_deserializer_mfp(deser_mfp)
     ser_mfp = _resolve_serializer_pin(ser_mfp)
     gpiox_2_reg, _gpiox_1_reg, gpiod_0_reg = _deserializer_gpio_tunnel_regs(deser_mfp)
-    gpiox_2 = _read_deserializer_reg(bus, gpiox_2_reg)
-    gpiox_2 |= DESERIALIZER_GPIOX_2_OUT_DIS_BIT
-    _i2c_write(bus, DESERIALIZER_ADDR, gpiox_2_reg + [gpiox_2],
-               "\tGPIO{0}_2 (deserializer MFP{0}) | GPIO_OUT_DIS: tri-stated".format(deser_mfp))
 
     gpiod_0 = _read_deserializer_reg(bus, gpiod_0_reg)
     gpiod_0 = (gpiod_0 & ~DESERIALIZER_GPIOD_0_TXRX_ID_MASK) | (channel_id << DESERIALIZER_GPIOD_0_TXRX_ID_SHIFT)
@@ -457,6 +491,11 @@ def configure_gpio_tunnel(bus: SMBus, serializer_addr: int, deser_mfp, ser_mfp,
     cfg0 = _read_serializer_reg(bus, serializer_addr, cfg0_reg)
 
     if direction == GPIO_TUNNEL_HOST_TO_SENSOR:
+        gpiox_2 = _read_deserializer_reg(bus, gpiox_2_reg)
+        gpiox_2 |= DESERIALIZER_GPIOX_2_OUT_DIS_BIT
+        _i2c_write(bus, DESERIALIZER_ADDR, gpiox_2_reg + [gpiox_2],
+                   "\tGPIO{0}_2 (deserializer MFP{0}) | GPIO_OUT_DIS: tri-stated".format(deser_mfp))
+
         gpiod_0 |= DESERIALIZER_GPIOD_0_TX_EN_BIT
         gpiod_0 &= ~DESERIALIZER_GPIOD_0_RX_EN_BIT
         _i2c_write(bus, DESERIALIZER_ADDR, gpiod_0_reg + [gpiod_0],
@@ -473,16 +512,20 @@ def configure_gpio_tunnel(bus: SMBus, serializer_addr: int, deser_mfp, ser_mfp,
 
         id_reg, id_name = rxid_reg, "RXID"
     elif direction == GPIO_TUNNEL_SENSOR_TO_HOST:
+        _i2c_write(bus, DESERIALIZER_ADDR, gpiox_2_reg + [DESERIALIZER_GPIOX_2_OUT_DIS_BIT],
+                   "\tGPIO{0}_2 (deserializer MFP{0}) | GPIO_OUT_DIS: tri-stated".format(deser_mfp))
+
         gpiod_0 |= DESERIALIZER_GPIOD_0_RX_EN_BIT
         gpiod_0 &= ~DESERIALIZER_GPIOD_0_TX_EN_BIT
         _i2c_write(bus, DESERIALIZER_ADDR, gpiod_0_reg + [gpiod_0],
                    "\tGPIOD_0 (deserializer MFP{}) | GPIO_RX_EN_D=1, GPIO_TX_EN_D=0, GPIO_TXRX_ID_D={}".format(
                        deser_mfp, channel_id))
 
+        cfg0 = (cfg0 & ~SERIALIZER_GPIO_CFG0_PULL_MASK) | SERIALIZER_GPIO_CFG0_PULL_UP
         cfg0 |= SERIALIZER_GPIO_CFG0_OUT_DIS_BIT | SERIALIZER_GPIO_CFG0_TX_EN_BIT
         cfg0 &= ~SERIALIZER_GPIO_CFG0_RX_EN_BIT
         _i2c_write(bus, serializer_addr, cfg0_reg + [cfg0],
-                   "\tGPIO_CFG0_{} (serializer MFP{}) | OUT_DIS=1, TX_EN=1, RX_EN=0 (input, forwarded)".format(
+                   "\tGPIO_CFG0_{} (serializer MFP{}) | OUT_DIS=1, TX_EN=1, RX_EN=0, pull-up (input, forwarded)".format(
                        ser_mfp, ser_mfp))
 
         id_reg, id_name = txid_reg, "TXID"
@@ -635,9 +678,8 @@ def _configure_deserializer_link(bus: SMBus) -> None:
 
     logger.info("Link Initialization for Deserializer:")
 
-    reg16 = _read_deserializer_reg(bus, DESERIALIZER_REG16)
-    reg16 = (reg16 & ~DESERIALIZER_REG16_RX_RATE_MASK) | DESERIALIZER_REG16_RX_RATE_12GBPS_GMSL3
-    _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_REG16 + [reg16],
+    # Full-byte write: read-modify-write produced 0xFF here on hardware.
+    _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_REG16 + [DESERIALIZER_REG16_RESET_SAFE_VALUE],
                "\tREG16 | RX_RATE_PHYD: 12Gbps/GMSL3")
 
     reg7 = _read_deserializer_reg(bus, DESERIALIZER_REG7)
@@ -655,11 +697,6 @@ def _configure_deserializer_link(bus: SMBus) -> None:
 
     time.sleep(0x78 / 1000.0)
     logger.info("\t120 msec delay")
-
-    logger.info("Link Initialization for Deserializer:")
-
-    time.sleep(0x01 / 1000.0)
-    logger.info("\tWarning: the actual recommended delay is 5 usec")
 
 
 def _configure_serializer_mipi_input(bus: SMBus, serializer_addr: int) -> None:
@@ -691,14 +728,23 @@ def _configure_serializer_mipi_input(bus: SMBus, serializer_addr: int) -> None:
                    SERIALIZER_MIPI_DESKEW_REQUIRED_THRESHOLD_MBPS))
 
     video_tx = _read_serializer_reg(bus, serializer_addr, SERIALIZER_VIDEO_TX_REG)
-    video_tx |= SERIALIZER_VIDEO_TX_LIMITED_HEARTBEAT_BIT
+    video_tx &= ~SERIALIZER_VIDEO_TX_LIMITED_HEARTBEAT_BIT
     _i2c_write(bus, serializer_addr, SERIALIZER_VIDEO_TX_REG + [video_tx],
                "\tVIDEO_TX_0__VIDEO_TX (Port A, ToF) | LIMITED_HEARTBEAT: Disabled (heartbeat disabled during blanking)")
 
     video_tx_ctrl1 = _read_serializer_reg(bus, serializer_addr, SERIALIZER_VIDEO_TX_CTRL1_REG)
-    video_tx_ctrl1 |= SERIALIZER_VIDEO_TX_LIMITED_HEARTBEAT_BIT
+    video_tx_ctrl1 &= ~SERIALIZER_VIDEO_TX_LIMITED_HEARTBEAT_BIT
     _i2c_write(bus, serializer_addr, SERIALIZER_VIDEO_TX_CTRL1_REG + [video_tx_ctrl1],
                "\tVIDEO_TX_1__VIDEO_TX (Port B, RGB) | LIMITED_HEARTBEAT: Disabled (heartbeat disabled during blanking)")
+
+    _i2c_write(bus, serializer_addr, SERIALIZER_STREAM_ID_0_REG + [SERIALIZER_STREAM_ID_0_VALUE],
+               "\tSTREAM_ID_0 | Stream ID: 0 (required to capture frames)")
+    _i2c_write(bus, serializer_addr, SERIALIZER_STREAM_ID_1_REG + [SERIALIZER_STREAM_ID_1_VALUE],
+               "\tSTREAM_ID_1 | Stream ID: 1")
+    _i2c_write(bus, serializer_addr, SERIALIZER_PKT_DET_TIMEOUT_REG + [SERIALIZER_PKT_DET_TIMEOUT_VALUE],
+               "\tPKT_DET_TIMEOUT | user-defined PKT_DET timeout threshold")
+    _i2c_write(bus, serializer_addr, SERIALIZER_PKT_DET_TIMEOUT_MS_REG + [SERIALIZER_PKT_DET_TIMEOUT_MS_VALUE],
+               "\tPKT_DET_TIMEOUT_MS | 127ms")
 
 
 def _configure_deserializer_mipi_output(bus: SMBus) -> None:
@@ -736,12 +782,13 @@ def _configure_deserializer_mipi_output(bus: SMBus) -> None:
     pipe_sel = (pipe_sel & ~DESERIALIZER_VIDEO_PIPE_SEL_1_MASK) | DESERIALIZER_VIDEO_PIPE_SEL_1_LINKD_STREAM1
     _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_VIDEO_PIPE_SEL_0_REG + [pipe_sel],
                "\tVIDEO_PIPE_SEL_0 | Pipe 0 (ToF): Link D Stream 0 | Pipe 1 (RGB): Link D Stream 1")
+    _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_STREAM_ALL_REG + [DESERIALIZER_STREAM_ALL_DISABLE_VALUE],
+               "\tDisable stream all")
 
     logger.info("MIPI D-PHY Configuration:")
 
-    phy0 = _read_deserializer_reg(bus, DESERIALIZER_MIPI_PHY0_REG)
-    phy0 |= DESERIALIZER_MIPI_PHY0_PHY1_EN_BIT | DESERIALIZER_MIPI_PHY0_PHY2_EN_BIT
-    _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_MIPI_PHY0_REG + [phy0],
+    _i2c_write(bus, DESERIALIZER_ADDR,
+               DESERIALIZER_MIPI_PHY0_REG + [DESERIALIZER_MIPI_PHY0_PHY1_EN_BIT | DESERIALIZER_MIPI_PHY0_PHY2_EN_BIT],
                "\tMIPI_PHY0 | phy_Stdby_n: PHY1 Enabled (Port A, ToF), PHY2 Enabled (Port B, RGB)")
 
     _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_MIPI_TX10_CTRL1_REG + [DESERIALIZER_MIPI_TX10_2LANE_DPHY],
@@ -768,21 +815,21 @@ def _configure_deserializer_mipi_output(bus: SMBus) -> None:
         DESERIALIZER_DPLL0_REG, DESERIALIZER_MIPI_FREQ_REG, DESERIALIZER_MIPI_OUTPUT_FREQ_RGB,
         "Controller 2 / PHY2 (RGB)")
 
-    _i2c_write(bus, DESERIALIZER_ADDR,
-               DESERIALIZER_MIPI_PHY0_REG + [DESERIALIZER_MIPI_PHY0_PHY1_EN_BIT | DESERIALIZER_MIPI_PHY0_PHY2_EN_BIT],
-               "\tMIPI_PHY0 | phy_Stdby_n: PHY1 Enabled (Port A, ToF), PHY2 Enabled (Port B, RGB), reserved bits cleared")
-
     def _configure_deskew(init_reg, per_reg, output_freq_mbps, controller_label):
         periodic_enabled = DESERIALIZER_DESKEW_PERIODIC_ENABLED
+        # Deskew stays off unless --deskew-period is given.
+        deskew_init_value = DESERIALIZER_DESKEW_AUTO_ENABLE_WIDEST if periodic_enabled else DESERIALIZER_DESKEW_DISABLE
         deskew_per_value = ((DESERIALIZER_DESKEW_ENABLE_BIT
                              | (DESERIALIZER_DESKEW_PERIOD_BITS << 3)
                              | DESERIALIZER_DESKEW_WIDTH_WIDEST)
                             if periodic_enabled else DESERIALIZER_DESKEW_DISABLE)
         deskew_period_frames = next((k for k, v in DESERIALIZER_DESKEW_PERIOD_CHOICES.items()
                                       if v == DESERIALIZER_DESKEW_PERIOD_BITS), "?")
-        _i2c_write(bus, DESERIALIZER_ADDR, init_reg + [DESERIALIZER_DESKEW_AUTO_ENABLE_WIDEST],
-                   "\tDESKEW_INIT ({}): auto-enabled (output is {} Mbps/lane)".format(
-                       controller_label, output_freq_mbps))
+        _i2c_write(bus, DESERIALIZER_ADDR, init_reg + [deskew_init_value],
+                   "\tDESKEW_INIT ({}): {} (output is {} Mbps/lane)".format(
+                       controller_label,
+                       "auto-enabled" if periodic_enabled else "disabled",
+                       output_freq_mbps))
         _i2c_write(bus, DESERIALIZER_ADDR, per_reg + [deskew_per_value],
                    "\tDESKEW_PER ({}): {}".format(
                        controller_label,
@@ -816,6 +863,10 @@ def _configure_deserializer_mipi_output(bus: SMBus) -> None:
 
     _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_DEC_EN_REG + [DESERIALIZER_DEC_EN_DISABLE_VALUE],
                "\tDEC_EN | legacy GMSL2 video decoder: Disabled")
+    _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_IDLE_ERR_REG + [DESERIALIZER_IDLE_ERR_DISABLE_VALUE],
+               "\tDisable DES idle error reporting in GMSL3")
+    _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_EOM_ERR_REG + [DESERIALIZER_EOM_ERR_DISABLE_VALUE],
+               "\tDisable EOM error reporting in GMSL3")
 
     _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_VC_CTRL_PIPE0_REG + [DESERIALIZER_VC_CTRL_OVERRIDE_ENABLE_VALUE],
                "\tVC_CTRL (Pipe 0, ToF) | SRC/DST VC override: Enabled")
@@ -830,10 +881,15 @@ def _configure_deserializer_mipi_output(bus: SMBus) -> None:
                DESERIALIZER_VC_CTRL_PIPE1_REG + [vc_mode & ~DESERIALIZER_VC_OVERRIDE_MODE_MASK],
                "\tVC_CTRL (Pipe 1, RGB) | SRC/DST VC override: Disabled (preserve input VC)")
 
-    backtop4 = _read_deserializer_reg(bus, DESERIALIZER_BACKTOP4_REG)
-    backtop4 |= DESERIALIZER_CSI_OUT_EN_BIT
-    _i2c_write(bus, DESERIALIZER_ADDR, DESERIALIZER_BACKTOP4_REG + [backtop4],
-               "\tBACKTOP4 | CSI_OUT_EN: CSI output enabled (shared, both controllers)")
+    # Clear stale sticky status (including RX FEC disabled) before video starts.
+    _read_deserializer_reg(bus, DESERIALIZER_STICKY_STATUS1_REG)
+    _read_deserializer_reg(bus, DESERIALIZER_STICKY_STATUS2_REG)
+    _read_deserializer_reg(bus, DESERIALIZER_STICKY_STATUS3_REG)
+    _read_deserializer_reg(bus, DESERIALIZER_FEC_DIS_STATUS_REG)
+
+    # CSI_OUT_EN stays disabled here; enable_deserializer_csi_output() sets it after camera power-up.
+    time.sleep(0x01 * 5e-6)
+    logger.info("\t5 usec delay, per datasheet note")
 
 
 def _wait_for_deserializer_link_lock(bus: SMBus, timeout_s: float = 2.0, poll_interval_s: float = 0.05) -> bool:
@@ -849,6 +905,32 @@ def _wait_for_deserializer_link_lock(bus: SMBus, timeout_s: float = 2.0, poll_in
         "\tLink D did not relock within %.1fs after reset - subsequent serializer-side "
         "I2C transactions may fail with a Remote I/O error", timeout_s)
     return False
+
+
+def clear_serializer_errors(bus: SMBus, serializer_addr: int, group: str) -> None:
+    """Write-to-clear the serializer error flags listed in SERIALIZER_ERROR_CLEAR_WRITES[group]."""
+    logger.info(">>> clear_serializer_errors(group=%s)", group)
+    for reg, value, name in SERIALIZER_ERROR_CLEAR_WRITES[group]:
+        _i2c_write(bus, serializer_addr, [reg >> 8, reg & 0xFF, value],
+                   "\tClear serializer {}".format(name))
+
+
+def enable_deserializer_csi_output(bus: SMBus) -> None:
+    """Enable the deserializer's CSI output; run after camera power-up and MIPI config."""
+    logger.info(">>> enable_deserializer_csi_output()")
+    _i2c_write(bus, DESERIALIZER_ADDR,
+               DESERIALIZER_BACKTOP4_REG + [DESERIALIZER_BACKTOP4_CSI_OUT_ENABLE_VALUE],
+               "\tBACKTOP4 | CSI_OUT_EN: CSI output enabled")
+
+
+def read_error_flags(bus: SMBus, serializer_addr: int, display_all: bool = False) -> None:
+    """Print the serializer/deserializer error-flag registers; zero values only with `display_all`."""
+    for label, addr, regs in (("SER", serializer_addr, SERIALIZER_ERROR_FLAG_REGS),
+                              ("DES", DESERIALIZER_ADDR, DESERIALIZER_ERROR_FLAG_REGS)):
+        for reg in regs:
+            value = _i2c_read_byte(bus, addr, [reg >> 8, reg & 0xFF])
+            if display_all or value != 0:
+                print("{}_0x{:04X} = 0x{:04X}".format(label, reg, value))
 
 
 def bring_up_gmsl_link(bus_number: int) -> None:
@@ -918,6 +1000,15 @@ Examples:
 
   Enable periodic lane-deskew recalibration every 32 frames (requires >=1500Mbps):
     python3 gmsl3_init_max96723a_max96726a.py --mipi-freq-tof 1500 --deskew-period 32
+
+  Clear the serializer errors raised by camera power-up (or 'rx' for MIPI input errors):
+    python3 gmsl3_init_max96723a_max96726a.py --clear-ser-error boot
+
+  Enable the deserializer CSI output (after camera power-up and MIPI config):
+    python3 gmsl3_init_max96723a_max96726a.py --enable-csi-out
+
+  Print the non-zero SerDes error-flag registers (add --display to include zeros):
+    python3 gmsl3_init_max96723a_max96726a.py --read-error-flags
 """)
     parser.add_argument("bus", nargs="?", type=int, default=2,
                         help="I2C bus number (default: 2)")
@@ -962,7 +1053,21 @@ Examples:
                              "this run only (off by default - the Jetson only needs the one-time "
                              "initial deskew before the first frame, not per-frame recalibration). "
                              "Only applies when deskew is enabled, i.e. --mipi-freq-tof >= 1500")
+    parser.add_argument("--clear-ser-error", choices=sorted(SERIALIZER_ERROR_CLEAR_WRITES), default=None,
+                        help="Skip GMSL bring-up; write-to-clear serializer error flags: 'boot' "
+                             "(VDD18 + loss-of-lock, raised by camera power-up) or 'rx' "
+                             "(TUN PCK + MST_ERR on the MIPI input)")
+    parser.add_argument("--enable-csi-out", action="store_true",
+                        help="Skip GMSL bring-up; enable the deserializer CSI output (run after "
+                             "camera power-up and MIPI config)")
+    parser.add_argument("--read-error-flags", action="store_true",
+                        help="Skip GMSL bring-up; print the non-zero serializer/deserializer "
+                             "error-flag registers")
+    parser.add_argument("--display", action="store_true",
+                        help="With --read-error-flags, also print registers that read zero")
     args = parser.parse_args(argv)
+    if args.display and not args.read_error_flags:
+        parser.error("--display requires --read-error-flags")
 
     logging.getLogger().setLevel(logging.DEBUG if args.log_level == "ALL" else args.log_level)
     logger.info("Parsed arguments: %s", vars(args))
@@ -981,7 +1086,18 @@ Examples:
         DESERIALIZER_DESKEW_PERIOD_BITS = DESERIALIZER_DESKEW_PERIOD_CHOICES[args.deskew_period]
 
     try:
-        if args.configure_serializer_gpios:
+        if args.clear_ser_error is not None:
+            with SMBus(args.bus) as bus:
+                serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
+                clear_serializer_errors(bus, serializer_addr, args.clear_ser_error)
+        elif args.enable_csi_out:
+            with SMBus(args.bus) as bus:
+                enable_deserializer_csi_output(bus)
+        elif args.read_error_flags:
+            with SMBus(args.bus) as bus:
+                serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
+                read_error_flags(bus, serializer_addr, display_all=args.display)
+        elif args.configure_serializer_gpios:
             with SMBus(args.bus) as bus:
                 serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
                 configure_serializer_gpio_pins(bus, serializer_addr)

@@ -140,6 +140,8 @@ run_tof_power_sequence() {
 run_tof_rgb_over_gmsl_power_sequence() {
     echo "Disabling GMSL power (PAC.00) and POC power (PH.06)..."
     set_named_gpio "PAC.00" "650" 0
+    echo "Waiting 2 seconds..."
+    sleep 2
     set_named_gpio "PH.06" "561" 0
 
     echo "Waiting 5 seconds..."
@@ -154,20 +156,34 @@ run_tof_rgb_over_gmsl_power_sequence() {
     echo "Enabling POC power (PH.06)..."
     set_named_gpio "PH.06" "561" 1
 
-    echo "Waiting 2 seconds..."
-    sleep 2
-
-    echo "Running tof-power-en.py --gmsl..."
-    python3 /usr/share/systemd/tof-power-en.py --gmsl
-
     echo "Waiting 5 seconds..."
     sleep 5
 
     echo "Running gmsl3_init_max96723a_max96726a.py..."
-    python3 /usr/share/systemd/gmsl3_init_max96723a_max96726a.py --mipi-freq-rgb 2500 --mipi-freq-tof 1500
+    python3 gmsl3_init_max96723a_max96726a.py --mipi-freq-rgb 2500 --mipi-freq-tof 1500
 
     echo "Waiting 5 seconds..."
     sleep 5
+    echo "Running tof-power-en.py --gmsl..."
+    python3 tof-power-en.py --gmsl
+
+    echo "Waiting 5 seconds..."
+    sleep 5
+
+    echo "Clearing serializer errors raised by camera power-up..."
+    python3 gmsl3_init_max96723a_max96726a.py --clear-ser-error boot
+
+    echo "Waiting 1 second..."
+    sleep 1
+
+    echo "Enabling deserializer CSI output..."
+    python3 gmsl3_init_max96723a_max96726a.py --enable-csi-out
+
+    echo "Waiting 3 seconds..."
+    sleep 3
+
+    echo "Reading non-zero SerDes error-flag registers..."
+    python3 gmsl3_init_max96723a_max96726a.py --read-error-flags
 
     echo "ToF+RGB over GMSL power sequence completed."
 }
