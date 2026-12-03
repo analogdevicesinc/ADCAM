@@ -756,6 +756,67 @@ function validate_tof_service() {
     return $all_msgs_found
 }
 
+function validate_performance_service() {
+    print_check "Performance Service Execution"
+
+    if ! command -v journalctl &> /dev/null; then
+        print_warning "journalctl not available, skipping performance service validation"
+        return 0
+    fi
+
+    local service="jetson-performance.service"
+    local invocation_id=""
+    local logs=""
+
+    # jetson-perf.sh always exits 0, so the journal is the only place its
+    # failures show up. Use the latest run only, so errors from a run that was
+    # later fixed by a manual restart are not reported.
+    if command -v systemctl &>/dev/null; then
+        invocation_id=$(systemctl show -p InvocationID --value "${service}" 2>/dev/null || echo "")
+    fi
+    if [[ -n "${invocation_id}" ]]; then
+        logs=$(journalctl -q -b --no-pager "_SYSTEMD_INVOCATION_ID=${invocation_id}" 2>/dev/null || echo "")
+    fi
+    if [[ -z "$logs" ]]; then
+        logs=$(journalctl -q -u "$service" -b --no-pager 2>/dev/null || echo "")
+    fi
+
+    if [[ -z "$logs" ]]; then
+        print_warning "No logs found for ${service} (service may not have run yet)"
+        return 0
+    fi
+
+    # Hard failure indicators: nvpmodel, jetson_clocks and the clock-lock writes
+    local error_lines
+    error_lines=$(grep -E "NVPM ERROR|Unknown GPU|No such file or directory|Permission denied|command not found" <<< "$logs" || true)
+    if [[ -n "$error_lines" ]]; then
+        print_fail "Performance mode was not fully applied; errors found in service logs"
+        log_message "ERROR" "Performance service reported nvpmodel/jetson_clocks/clock-lock failures"
+        echo "$error_lines" | tail -n 20 >> "${LOG_FILE}" 2>/dev/null || true
+        return 1
+    fi
+
+    local service_active=0
+    if command -v systemctl &>/dev/null && systemctl is-active "${service}" &>/dev/null; then
+        print_pass "Performance service is active and completed successfully"
+        service_active=1
+    fi
+
+    local msg="clocks locked and CPU governors set to performance"
+    if grep -q "$msg" <<< "$logs"; then
+        print_pass "Found checkpoint: ${msg}"
+    elif [[ ${service_active} -eq 1 ]]; then
+        print_warning "Checkpoint not in journal (service is active): ${msg}"
+    else
+        print_fail "Missing checkpoint: ${msg}"
+        echo "$logs" | tail -n 20 >> "${LOG_FILE}" 2>/dev/null || true
+        return 1
+    fi
+
+    print_pass "Performance mode setup validated successfully"
+    return 0
+}
+
 ##############################################################################
 # Report Generation
 ##############################################################################
@@ -898,6 +959,7 @@ function main() {
         validate_gpio_labels || echo -e "${YELLOW}GPIO label check encountered issues${NC}"
     fi
     validate_tof_service || echo -e "${YELLOW}ToF service check encountered issues${NC}"
+    validate_performance_service || echo -e "${YELLOW}Performance service check encountered issues${NC}"
 
     # Generate report and print summary
     generate_validation_report
