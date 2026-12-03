@@ -3,7 +3,6 @@ attrs
 cffi
 flatbuffers
 jax
-mediapipe
 ml-dtypes
 numpy
 opencv-contrib-python
