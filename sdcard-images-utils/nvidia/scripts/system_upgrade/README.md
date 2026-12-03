@@ -25,7 +25,7 @@ patch on an **NVIDIA Jetson Orin Nano** running JetPack 6.2.1.
 
 | File | Description |
 |------|-------------|
-| `Image` | ADI kernel image (`5.15.148-adi-tegra`) |
+| `Image` | ADI kernel image (`6.8.12-adi-1021-tegra`) |
 | `kernel_supplements.tbz2` | Kernel modules and firmware supplement archive |
 | `tegra234-p3767-camera-p3768-*.dtbo` | Device tree overlay(s) |
 | `sw-versions` | Software version manifest |
@@ -105,6 +105,7 @@ sudo ./patch_validation.sh
 | I2C Device Detection | I2C bus 2 scanned; devices at `0x38`, `0x58`, `0x68` |
 | GPIO Label Detection | All ADSD3500 camera board GPIO signals found in debugfs |
 | ToF Service Execution | `adi-tof.service` journal checked for power-sequence checkpoints |
+| Performance Service Execution | `jetson-performance.service` journal (latest run) checked for `nvpmodel` / `jetson_clocks` / clock-lock errors and the completion message |
 
 ### Output
 
