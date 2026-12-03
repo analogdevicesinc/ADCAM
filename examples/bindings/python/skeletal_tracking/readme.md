@@ -12,7 +12,6 @@ python skeletal_tracking.py
 ### Python Dependencies
 
 ```python
-pip install mediapipe
 pip install opencv-python
 pip install numpy
 ```
