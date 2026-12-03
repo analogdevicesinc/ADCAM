@@ -34,7 +34,7 @@ readonly BASE_DTB="/boot/tegra234-p3768-0000+p3767-0003-nv-super.dtb"
 readonly BACKUP_DIR="/root/adi_tof_backup_$(date +%Y%m%d_%H%M%S)"
 
 # Boot configuration labels
-readonly DEFAULT_LABEL="ADSD3500+ADTF3066+AR0234"
+readonly DEFAULT_LABEL="ADSD3500-DUAL+ADSD3100"
 readonly KERNEL_VERSION="6.8.12-adi-1021-tegra"
 
 # Exit codes
