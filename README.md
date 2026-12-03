@@ -1,7 +1,7 @@
 ----
 ![Static Badge](https://img.shields.io/badge/Important-FFD700?style=flat-square) 
 
-This page is in preparation for the release 1.0.0. See the ADCAM tag [v1.0.0](https://github.com/analogdevicesinc/ADCAM/tree/v1.0.0) for the latest release.
+This page is in preparation for the release 2.0.0-ga. See the ADCAM tag [v2.0.0-ga](https://github.com/analogdevicesinc/ADCAM/tree/v2.0.0-ga) for the latest release.
 
 ----
 
@@ -22,23 +22,23 @@ This page is in preparation for the release 1.0.0. See the ADCAM tag [v1.0.0](ht
 
 ## Latest Release
 
-* [ADCAM Release 1.0.0](https://github.com/analogdevicesinc/ADCAM/releases/tag/v1.0.0)
+* [ADCAM Release 2.0.0-ga](https://github.com/analogdevicesinc/ADCAM/releases/tag/v2.0.0-ga)
   * Please reference the **Quick Start Guide**, on the release page, for setting up the eval kit.
-* [ADCAM Eval Kit Documentation](doc/user-guide/ADCAM-CameraKit-100.md)
+* [ADCAM Eval Kit Documentation](doc/user-guide/ADCAM-CameraKit-200-ga.md)
 * The [ADCAM GitHub Wiki](https://github.com/analogdevicesinc/ADCAM/wiki) is a jumping off point for other documentation.
 
 ```
-ADCAM Installer v1.0.0
-└─ ADCAM v1.0.0
-   ├─ Dual ADSD3500 v8.1.0
-   ├─ ToF-drivers v7.0.0
-   └─ libaditof v7.1.0
-      └─ Depth Compute Library 5.1.0
+ADCAM Installer v2.0.0-ga
+└─ ADCAM v2.0.0-ga
+   ├─ Dual ADSD3500 v8.3.0-ga
+   ├─ ToF-drivers v7.1.0-ga
+   └─ libaditof v8.0.0-ga
+      └─ Depth Compute Library 5.3.0-ga
 ```
 
 ## Overview
 
-This repository contains the source code for the ADI **ADCAM Camera Kit**, which is built around the **ADTF3175D Time-of-Flight (ToF) Mega-Pixel imager** and the **ADSD3500 Depth ISP**.  
+This repository contains the source code for the ADI **ADCAM Camera Kit**, which is built around the **ADTF3175D Time-of-Flight (ToF) Mega-Pixel imager**, **ADTF3066 Time-of-Flight (ToF) VGA imager** and the **ADSD3500 Depth ISP**.  
 
 The ADCAM hardware interfaces with the **NVIDIA Jetson Orin Nano Developer Kit** or the **Raspberry Pi 5** over **MIPI CSI-2** for image data, and uses **USB-C** solely for power. Unlike the earlier **ADTF3175D Evaluation Kit**, the ADCAM introduces two key improvements:
 
@@ -61,7 +61,7 @@ This repository depends on the following components:
 
 ### Requirements
 
-* NVIDIA Jetson Orin Nano Developer Kit: JetPack 6.2.2
+* NVIDIA Jetson Orin Nano Developer Kit: JetPack 7.2.1
 * Raspberry Pi 5: Raspberry Pi OS Full (64-bit) Debian Trixie, release 2025-12-04
 
 ## Examples
@@ -122,7 +122,7 @@ Requirements:
 
 #### Installing the pre-requisites
 
-##### NVIDIA Jeston Orin Nano Dev Kit with JetPack 6.2.2
+##### NVIDIA Jeston Orin Nano Dev Kit with JetPack 7.2.1
 ```console
 sudo apt update
 sudo apt install cmake g++ \
@@ -133,7 +133,7 @@ sudo apt install cmake g++ \
      libxcursor-dev \
      libxi-dev \
      libxrandr-dev \
-     python3.10-dev
+     python3.12-dev
 ```
 
 ##### Raspberry Pi OS Full (64-bit) Debian Trixie, release 2025-12-04
@@ -205,7 +205,7 @@ The example below using file name **NVIDIA_ToF_ADSD3500_REL_PATCH_08Apr26.zip** 
 
 Note, this will take sometime to build.
 
-#### NVIDIA Jetson Orin Nano Dev Kit with JetPack 6.2.2
+#### NVIDIA Jetson Orin Nano Dev Kit with JetPack 7.2.1
 
 ##### Building & Installing
 
