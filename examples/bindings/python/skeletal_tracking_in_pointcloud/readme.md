@@ -12,7 +12,6 @@ python skeletal_tracking_in_pointcloud.py
 ### Python Dependencies
 
 ```python
-pip install mediapipe
 pip install open3d
 pip install opencv-python
 pip install numpy
