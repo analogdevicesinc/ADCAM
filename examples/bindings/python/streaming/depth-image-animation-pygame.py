@@ -88,11 +88,56 @@ def jet_rgb(norm):
 
 # Weight of the newest frame when smoothing the auto colours (lower = steadier).
 AUTO_RANGE_ALPHA = 0.2
+# Smoothed colour positions this close to 0/1 are snapped, since float rounding
+# stalls the blend just short of 1.0 and would pin the max label to the farthest
+# depth ever seen.
+CDF_SNAP = 1e-4
+
+
+def smooth_cdf(old, new):
+    if old is None:
+        return new
+    cdf = old + AUTO_RANGE_ALPHA * (new - old)
+    cdf[cdf > 1.0 - CDF_SNAP] = 1.0
+    cdf[cdf < CDF_SNAP] = 0.0
+    return cdf
 
 
 EQ_TRIM = 0.005  # ignore this fraction of valid pixels at each end (stray / flying pixels)
 EQ_BLEND = 0.75  # 1 = fully equalised (most detail), 0 = linear (colour tracks distance)
 MM_RANGE = np.arange(65536, dtype=np.float32)
+EQ_NEIGHBOURS = 6  # of 8 neighbours that must be within 5 % depth for a pixel to count
+EQ_GAP_MM = 1000  # far depths beyond an empty gap this wide ...
+EQ_ISLAND = 0.10  # ... holding under this share of pixels are ignored (stray-light ghosts)
+
+
+def consistent_depth(depth):
+    """Valid depths (every 2nd pixel) that agree with most of their neighbours,
+    so scattered ghost / flying pixels (common in long-range modes) don't set the range."""
+    d = depth[::2, ::2].astype(np.float32)
+    h, w = d.shape
+    p = np.pad(d, 1)
+    tol = 0.05 * d
+    agree = np.zeros(d.shape, np.uint8)
+    for dy in range(3):
+        for dx in range(3):
+            if dy != 1 or dx != 1:
+                agree += np.abs(p[dy:dy + h, dx:dx + w] - d) <= tol
+    keep = (d > 0) & (agree >= EQ_NEIGHBOURS)
+    if not keep.any():
+        keep = d > 0
+    return d[keep].astype(np.uint16)
+
+
+def far_island_start(hist, total):
+    """First depth (mm) of a small far cluster cut off from the scene by an empty gap, else 65536."""
+    coarse = np.add.reduceat(hist, np.arange(0, 65536, 100))  # 100 mm bins
+    n = EQ_GAP_MM // 100
+    gap = np.convolve(coarse < 1e-4 * total, np.ones(n), "valid") == n
+    beyond = total - np.cumsum(coarse)
+    start = int(np.searchsorted(np.cumsum(hist), 0.5 * total)) // 100
+    cand = np.flatnonzero((gap & (beyond[n - 1:] < EQ_ISLAND * total))[start:])
+    return (start + cand[0]) * 100 if cand.size else 65536
 
 
 def equalize_cdf(depth):
@@ -104,12 +149,13 @@ def equalize_cdf(depth):
     (e.g. a wall) can't swallow the colormap. The outer EQ_TRIM of pixels at each
     end are clamped, and the result is blended with a linear scale (EQ_BLEND).
     """
-    hist = np.bincount(depth[::2, ::2].astype(np.uint16, copy=False).ravel(),
-                       minlength=65536).astype(np.float32)
+    hist = np.bincount(consistent_depth(depth), minlength=65536).astype(np.float32)
     hist[0] = 0  # invalid depth
     total = hist.sum()
     if total == 0:
         return None
+    hist[far_island_start(hist, total):] = 0
+    total = hist.sum()
     cum = np.cumsum(hist)
     lo = int(np.searchsorted(cum, EQ_TRIM * total))
     hi = int(np.searchsorted(cum, (1 - EQ_TRIM) * total))
@@ -190,13 +236,28 @@ def find_configs():
     return found
 
 
+LONG_RANGE_MODES = set()  # filled from the camera's modes
+
+
 def range_label(m):
-    # ADTF3066 (hardcoded): Long Range = modes 7, 8; others are Short Range.
-    return "Long Range" if m in (7, 8) else "Short Range"
+    return "Long Range" if m in LONG_RANGE_MODES else "Short Range"
 
 
 # Key depth params exposed for live tuning in the config window.
 PARAM_KEYS = ["confThresh", "abThreshMin", "radialThreshMin", "radialThreshMax"]
+
+# Mode fusion methods the Mode Fusion button cycles through after OFF.
+FUSION_METHODS = {
+    "srlr": ("SR/LR", tof.ModeFusionMethod.SrLr),
+    "lrinval": ("LR Invalidation", tof.ModeFusionMethod.LrInvalidation),
+    "twolr": ("Two LR Frames", tof.ModeFusionMethod.TwoLrFrames),
+}
+FUSION_CYCLE = [None] + list(FUSION_METHODS)
+# Depth features the button cycles through; only the supported ones are kept.
+LENS_SCATTER = "lensscatter"
+FEATURE_CYCLE = FUSION_CYCLE + [LENS_SCATTER]
+LRINVAL_TYPES = {1: "AB threshold", 2: "Edge confidence", 3: "Confidence",
+                 4: "Radial depth"}
 
 
 def draw_button(surface, font, rect, text, active=False):
@@ -324,7 +385,11 @@ def config_window():
     primary_dd = None
     second_dd = None
 
-    fusion = False  # fusion is off by default
+    # None (off), a FUSION_METHODS key or LENS_SCATTER.
+    fusion_method = None
+    feature_cycle = FEATURE_CYCLE
+    lrinval_dd = Dropdown((30, 280, width - 60, 34), list(LRINVAL_TYPES),
+                          lambda t: f"Type {t}: {LRINVAL_TYPES[t]}")
     y_range = 340
     min_input = TextInput((160, y_range + 24, 140, 32), 0)
     max_input = TextInput((160, y_range + 64, 140, 32), 5000)
@@ -363,6 +428,10 @@ def config_window():
 
     clock = pygame.time.Clock()
     while True:
+        fusion = fusion_method in FUSION_METHODS
+        # LR invalidation fuses a single mode, so it has no second mode.
+        uses_second = fusion and fusion_method != "lrinval"
+        uses_lrinval = fusion_method == "lrinval"
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 pygame.quit()
@@ -383,8 +452,11 @@ def config_window():
                 if loaded and primary_dd.open:
                     primary_dd.handle(p)
                     continue
-                if loaded and fusion and second_dd.open:
+                if loaded and uses_second and second_dd.open:
                     second_dd.handle(p)
+                    continue
+                if loaded and uses_lrinval and lrinval_dd.open:
+                    lrinval_dd.handle(p)
                     continue
                 if config_dd.rect.collidepoint(p):
                     config_dd.handle(p)
@@ -405,11 +477,16 @@ def config_window():
                             load_msg = "No modes available - check the config."
                             continue
                         sensor = camera1.getSensor()
+                        _, imager = camera1.getImagerType()
+                        LONG_RANGE_MODES.clear()
                         for m in available_modes:
                             md = tof.DepthSensorModeDetails()
                             sensor.getModeDetails(m, md)
                             mode_res[m] = (md.baseResolutionWidth,
                                            md.baseResolutionHeight)
+                            if tof.isLongRangeMode(imager, m,
+                                                   md.numberOfFrequencies):
+                                LONG_RANGE_MODES.add(m)
                         start_mode = available_modes[0]
                         primary_dd = Dropdown((30, 158, width - 60, 34),
                                               available_modes, mode_label)
@@ -427,6 +504,17 @@ def config_window():
                                 k: pm.get(k, "0") for k in PARAM_KEYS}
                         edit_mode = start_mode
                         load_params_into_inputs(edit_mode)
+                        _, algorithms = camera1.getSupportedDepthAlgorithms()
+                        feature_cycle = [
+                            f for f in FEATURE_CYCLE
+                            if (f is None and
+                                tof.DepthAlgorithm.None_ in algorithms) or
+                            (f in FUSION_METHODS and
+                             tof.DepthAlgorithm.ModeFusion in algorithms) or
+                            (f == LENS_SCATTER and
+                             tof.DepthAlgorithm.LensScatter in algorithms)]
+                        fusion_method = (feature_cycle[0] if feature_cycle
+                                         else None)
                         load_msg = "Loaded: " + config_dd.selected[0]
                         loaded = True
                     continue
@@ -434,14 +522,20 @@ def config_window():
                 if primary_dd.rect.collidepoint(p):
                     primary_dd.handle(p)
                     continue
-                if fusion and second_dd.rect.collidepoint(p):
+                if uses_second and second_dd.rect.collidepoint(p):
                     second_dd.handle(p)
                     continue
-                if fusion_btn.collidepoint(p):
-                    fusion = not fusion
+                if uses_lrinval and lrinval_dd.rect.collidepoint(p):
+                    lrinval_dd.handle(p)
+                    continue
+                if fusion_btn.collidepoint(p) and feature_cycle:
+                    fusion_method = feature_cycle[
+                        (feature_cycle.index(fusion_method) + 1)
+                        % len(feature_cycle)]
+                    continue
                 if auto_btn.collidepoint(p):
                     auto = not auto
-                if fusion and edit_toggle_btn.collidepoint(p):
+                if uses_second and edit_toggle_btn.collidepoint(p):
                     save_inputs_into(edit_mode)
                     edit_mode = (second_dd.selected
                                  if edit_mode == primary_dd.selected
@@ -455,20 +549,22 @@ def config_window():
                         dmax = dmin + 1
                     sel_mode = primary_dd.selected
                     second_mode = second_dd.selected
-                    if second_mode == sel_mode:
+                    # Two LR Frames may use the same mode twice.
+                    if second_mode == sel_mode and fusion_method != "twolr":
                         alt = [m for m in available_modes if m != sel_mode]
                         second_mode = alt[0] if alt else sel_mode
                     # Commit edited params into each involved mode's config so
                     # main()'s setMode()/fusion flow applies them.
                     save_inputs_into(edit_mode)
                     involved = {sel_mode}
-                    if fusion:
+                    if uses_second:
                         involved.add(second_mode)
                     for m in involved:
                         vals = param_by_mode.get(m)
                         if vals:
                             camera1.setFrameProcessParams(vals, m)
-                    return sel_mode, dmin, dmax, auto, fusion, second_mode
+                    return (sel_mode, dmin, dmax, auto, fusion_method,
+                            second_mode, lrinval_dd.selected)
 
         screen.fill((30, 30, 30))
         screen.blit(font.render("Configuration", True, (255, 255, 255)),
@@ -484,13 +580,24 @@ def config_window():
             screen.blit(small.render("Primary Mode", True, (200, 200, 200)),
                         (30, 140))
             primary_dd.draw_header(screen, small)
+            if fusion_method in FUSION_METHODS:
+                fusion_text = FUSION_METHODS[fusion_method][0] + " fusion"
+            elif fusion_method == LENS_SCATTER:
+                fusion_text = "Lens Scatter"
+            else:
+                fusion_text = "OFF"
             draw_button(screen, small, fusion_btn,
-                        f"Mode Fusion: {'ON' if fusion else 'OFF'}",
-                        active=fusion)
-            if fusion:
+                        f"Depth Feature: {fusion_text}  (click to change)",
+                        active=fusion_method is not None)
+            if uses_second:
                 screen.blit(small.render("Second Mode", True, (200, 200, 200)),
                             (30, second_dd.rect.y - 18))
                 second_dd.draw_header(screen, small)
+            if uses_lrinval:
+                screen.blit(small.render("LR Invalidation Type", True,
+                                         (200, 200, 200)),
+                            (30, lrinval_dd.rect.y - 18))
+                lrinval_dd.draw_header(screen, small)
             screen.blit(small.render("Depth Range (mm) - visualization only",
                                      True, (255, 255, 255)), (30, y_range))
             screen.blit(small.render("Min", True, (255, 255, 255)),
@@ -509,14 +616,14 @@ def config_window():
             # Depth-param editor: keep edit_mode valid, then draw the fields for
             # the currently edited mode.
             valid_modes = [primary_dd.selected]
-            if fusion and second_dd.selected != primary_dd.selected:
+            if uses_second and second_dd.selected != primary_dd.selected:
                 valid_modes.append(second_dd.selected)
             if edit_mode not in valid_modes:
                 edit_mode = valid_modes[0]
                 load_params_into_inputs(edit_mode)
             screen.blit(small.render("Depth Params", True, (255, 255, 255)),
                         (30, y_params))
-            if fusion:
+            if uses_second:
                 draw_button(
                     screen, small, edit_toggle_btn,
                     f"Editing Mode {edit_mode} ({range_label(edit_mode)})"
@@ -531,8 +638,10 @@ def config_window():
         # Draw open drop-down lists last so they overlay the widgets below.
         if loaded:
             primary_dd.draw_list(screen, small)
-            if fusion:
+            if uses_second:
                 second_dd.draw_list(screen, small)
+            if uses_lrinval:
+                lrinval_dd.draw_list(screen, small)
         config_dd.draw_list(screen, small)
         pygame.display.flip()
         clock.tick(30)
@@ -571,8 +680,7 @@ def animate(view):
     if view["auto"]:
         new = equalize_cdf(depth)
         if new is not None:
-            old = view["cdf"]
-            view["cdf"] = new if old is None else old + AUTO_RANGE_ALPHA * (new - old)
+            view["cdf"] = smooth_cdf(view["cdf"], new)
     if view["auto"] and view["cdf"] is not None:
         # One depth(mm) -> colour table per frame, then one lookup per pixel.
         table = jet_rgb(view["cdf"])
@@ -748,18 +856,32 @@ def run_window(title, modeDetails, dmin, dmax, auto):
 def main():
     # 1) Configuration window: load a config file, choose mode, optional
     #    fusion, depth range. The camera is initialized inside this window.
-    sel_mode, dmin, dmax, auto, fusion, second_mode = config_window()
+    (sel_mode, dmin, dmax, auto, fusion_method, second_mode,
+     lrinval_type) = config_window()
 
     # Optional per-mode param overrides, applied before any setMode() so each
     # mode's config (and thus its fusion context) reflects them.
     apply_param_overrides(camera1)
 
-    if fusion:
-        # The camera configures Dynamic Mode Switching for the pair; the first
-        # selected mode leads (IsSRFrameFirst=1 when it is short-range).
-        status = camera1.setModeFusion(sel_mode, second_mode)
-        print("camera1.setModeFusion()", status)
+    if fusion_method in FUSION_METHODS:
+        # The camera configures the frame capture for the chosen method; the
+        # primary mode leads.
+        fusion_config = tof.ModeFusionConfig()
+        fusion_config.method = FUSION_METHODS[fusion_method][1]
+        fusion_config.firstMode = sel_mode
+        fusion_config.secondMode = second_mode
+        if fusion_method == "lrinval":
+            camera1.setFrameProcessParams({"lrInvalType": str(lrinval_type)}, sel_mode)
+        status = camera1.setModeFusion(fusion_config)
+        print("camera1.setModeFusion(%s)" % fusion_method, status)
+        if status != tof.Status.Ok:
+            sys.exit(-1)
     else:
+        if fusion_method == LENS_SCATTER:
+            status = camera1.setLensScatterCompensation(True)
+            print("camera1.setLensScatterCompensation(True)", status)
+            if status != tof.Status.Ok:
+                sys.exit(-1)
         status = camera1.setMode(sel_mode)
         print("camera1.setMode()", status)
     if status != tof.Status.Ok:
@@ -775,7 +897,15 @@ def main():
     sensor.getModeDetails(sel_mode, modeDetails)
 
     # 2) Running window: live stream with the depth-range selector.
-    title = f"{sel_mode} + {second_mode} (fused)" if fusion else f"{sel_mode}"
+    if fusion_method == "lrinval":
+        title = f"{sel_mode} (LR invalidation, type {lrinval_type})"
+    elif fusion_method == LENS_SCATTER:
+        title = f"{sel_mode} (lens scatter)"
+    elif fusion_method:
+        title = (f"{sel_mode} + {second_mode} "
+                 f"({FUSION_METHODS[fusion_method][0]} fused)")
+    else:
+        title = f"{sel_mode}"
     run_window(title, modeDetails, dmin, dmax, auto)
 
 

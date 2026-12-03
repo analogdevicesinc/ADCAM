@@ -112,11 +112,26 @@ void ADIMainWindow::InitCamera(std::string filePath) {
 
         aditof::ImagerType imagerType = aditof::ImagerType::UNSET;
         camera->getImagerType(imagerType);
-        const bool isAdtf3066 = (imagerType == aditof::ImagerType::ADTF3066);
-        m_fusion_supported = isAdtf3066;
+        std::vector<aditof::DepthAlgorithm> algorithms;
+        camera->getSupportedDepthAlgorithms(algorithms);
+        auto supports = [&algorithms](aditof::DepthAlgorithm a) {
+            return std::find(algorithms.begin(), algorithms.end(), a) !=
+                   algorithms.end();
+        };
+        m_standard_supported = supports(aditof::DepthAlgorithm::None);
+        m_fusion_supported = supports(aditof::DepthAlgorithm::ModeFusion);
+        m_lens_scatter_supported =
+            supports(aditof::DepthAlgorithm::LensScatter);
         if (!m_fusion_supported) {
             m_dms_enabled = false;
         }
+        // TEMPORARY (two depth compute libraries): the lens scatter build
+        // alone has no None. Remove once one library has every algorithm.
+        m_lens_scatter_enabled =
+            m_lens_scatter_supported &&
+            (m_lens_scatter_enabled || !m_standard_supported);
+        m_short_range_modes.clear();
+        m_long_range_modes.clear();
 
         for (uint32_t i = 0; i < (uint32_t)_cameraModes.size(); ++i) {
             aditof::DepthSensorModeDetails modeDetails;
@@ -128,20 +143,17 @@ void ADIMainWindow::InitCamera(std::string filePath) {
             s = s + ":" + std::to_string(modeDetails.baseResolutionWidth) +
                 "x" + std::to_string(modeDetails.baseResolutionHeight) + ",";
             if (!modeDetails.isPCM) {
-                std::string append;
-                if (isAdtf3066) {
-                    // Frequency count can't classify ADTF3066 modes (SR mode
-                    // 1 and LR mode 7 are both 3-frequency).
-                    append = aditof::isAdtf3066LongRangeMode(
-                                 modeDetails.modeNumber)
-                                 ? "Long Range"
-                                 : "Short Range";
-                } else {
-                    append = (modeDetails.numberOfFrequencies == 2)
-                                 ? "Short Range"
-                                 : "Long Range";
+                const uint8_t mode = modeDetails.modeNumber;
+                const bool longRange = aditof::isLongRangeMode(
+                    imagerType, mode, modeDetails.numberOfFrequencies);
+                if (longRange) {
+                    m_long_range_modes.insert(mode);
+                } else if (aditof::isShortRangeMode(
+                               imagerType, mode,
+                               modeDetails.numberOfFrequencies)) {
+                    m_short_range_modes.insert(mode);
                 }
-                s = s + append;
+                s = s + (longRange ? "Long Range" : "Short Range");
             } else {
                 s = s + "PCM";
             }
@@ -152,7 +164,6 @@ void ADIMainWindow::InitCamera(std::string filePath) {
         for (uint32_t i = 0; i < (uint32_t)_cameraModes.size(); i++) {
             m_cameraModes.emplace_back(i, _cameraModes.at(i));
         }
-        UpdateFusionFromConfig();
     } else {
         // PRB25
         //camera->setPlaybackFile(filePath);
@@ -170,7 +181,7 @@ void ADIMainWindow::UpdateOfflineFrameTypeAvailability() {
 
     aditof::Frame frame;
     if (GetActiveCamera()->requestFrame(&frame) == aditof::Status::OK) {
-        aditof::Metadata *metadata;
+        aditof::Metadata *metadata = nullptr;
         if (frame.getData("metadata", (uint16_t **)&metadata) ==
                 aditof::Status::OK &&
             metadata != nullptr) {
@@ -195,29 +206,38 @@ void ADIMainWindow::UpdateOfflineFrameTypeAvailability() {
     }
 }
 
-void ADIMainWindow::UpdateFusionFromConfig() {
-    auto camera = GetActiveCamera();
-    if (m_off_line || !m_fusion_supported || !camera) {
-        return;
-    }
-    std::map<std::string, std::string> params;
-    if (camera->getDepthParamtersMap(static_cast<uint16_t>(m_mode_selection),
-                                     params) != aditof::Status::OK) {
-        return;
-    }
-    auto it = params.find("modeFusionEnabled");
-    if (it != params.end() && it->second == "1") {
-        m_dms_enabled = true;
-    }
-}
-
 bool ADIMainWindow::IsValidFusionPair() const {
     const uint8_t first = static_cast<uint8_t>(m_mode_selection);
     const uint8_t second = static_cast<uint8_t>(m_dms_second_mode_selection);
-    return (aditof::isAdtf3066LongRangeMode(first) &&
-            aditof::isAdtf3066ShortRangeMode(second)) ||
-           (aditof::isAdtf3066ShortRangeMode(first) &&
-            aditof::isAdtf3066LongRangeMode(second));
+    auto isSR = [this](uint8_t m) { return m_short_range_modes.count(m) > 0; };
+    auto isLR = [this](uint8_t m) { return m_long_range_modes.count(m) > 0; };
+    switch (static_cast<aditof::ModeFusionMethod>(m_fusion_method_selection)) {
+    case aditof::ModeFusionMethod::LrInvalidation:
+        return isLR(first) || isSR(first);
+    case aditof::ModeFusionMethod::TwoLrFrames:
+        return isLR(first) && isLR(second);
+    default:
+        return (isLR(first) && isSR(second)) || (isSR(first) && isLR(second));
+    }
+}
+
+bool ADIMainWindow::FusionUsesSecondMode() const {
+    return m_fusion_method_selection !=
+           static_cast<int32_t>(aditof::ModeFusionMethod::LrInvalidation);
+}
+
+bool ADIMainWindow::IsValidLensScatterMode() {
+    auto camera = GetActiveCamera();
+    if (!camera) {
+        return false;
+    }
+    aditof::DepthSensorModeDetails details;
+    if (camera->getSensor()->getModeDetails(
+            static_cast<uint8_t>(m_mode_selection), details) !=
+        aditof::Status::OK) {
+        return false;
+    }
+    return !details.isPCM;
 }
 
 bool ADIMainWindow::PrepareCamera(uint8_t mode) {
@@ -226,8 +246,8 @@ bool ADIMainWindow::PrepareCamera(uint8_t mode) {
 
     const bool fusion = !m_off_line && m_dms_enabled;
     if (fusion && !IsValidFusionPair()) {
-        LOG(ERROR) << "Mode Fusion needs one Short Range mode (0, 1, 3, 6) "
-                      "and one Long Range mode (7, 8)";
+        LOG(ERROR) << "Mode Fusion: the selected modes are not valid for the "
+                      "chosen fusion method";
         return false;
     }
 
@@ -241,10 +261,29 @@ bool ADIMainWindow::PrepareCamera(uint8_t mode) {
         m_pending_modified_by_mode.clear();
     }
 
+    // Mode Fusion and Lens Scatter are mutually exclusive; their params are
+    // kept apart and only the selected one is applied.
+    if (!m_off_line && m_lens_scatter_supported) {
+        status = GetActiveCamera()->setLensScatterCompensation(
+            m_lens_scatter_enabled && !fusion);
+        if (status != aditof::Status::OK) {
+            LOG(ERROR) << "Could not set lens scatter compensation!";
+            return false;
+        }
+    }
+
     if (fusion) {
+        // LR invalidation fuses a single mode, so it has no second mode.
         const uint8_t second =
-            static_cast<uint8_t>(m_dms_second_mode_selection);
-        status = GetActiveCamera()->setModeFusion(mode, second);
+            FusionUsesSecondMode()
+                ? static_cast<uint8_t>(m_dms_second_mode_selection)
+                : mode;
+        aditof::ModeFusionConfig fusionConfig;
+        fusionConfig.method =
+            static_cast<aditof::ModeFusionMethod>(m_fusion_method_selection);
+        fusionConfig.firstMode = mode;
+        fusionConfig.secondMode = second;
+        status = GetActiveCamera()->setModeFusion(fusionConfig);
         if (status != aditof::Status::OK) {
             LOG(ERROR) << "Could not start mode fusion!";
             return false;
@@ -311,6 +350,7 @@ bool ADIMainWindow::PrepareCamera(uint8_t mode) {
     // For offline mode, recreate viewer with all frame types enabled
     // The threads will check metadata per-frame to decide if processing is needed
     status = GetActiveCamera()->adsd3500GetFrameRate(m_fps_expected);
+    SetRenderRate(m_fps_expected);
 
     if (m_enable_preview) {
         m_view_instance->m_ctrl->setPreviewRate(
@@ -379,7 +419,9 @@ void ADIMainWindow::CameraPlay(int modeSelect, int viewSelect) {
 #endif
 
             if (!m_off_line) {
-                m_view_instance->m_ctrl->setModeFusionEnabled(m_dms_enabled);
+                // Only two-frame fusion advances frameNumber by 2 per output.
+                m_view_instance->m_ctrl->setModeFusionEnabled(
+                    m_dms_enabled && FusionUsesSecondMode());
                 m_view_instance->m_ctrl->StartCapture(m_fps_expected);
                 m_view_instance->m_ctrl->requestFrame();
             } else { // Offline: Always get the first frame
@@ -407,7 +449,7 @@ void ADIMainWindow::CameraPlay(int modeSelect, int viewSelect) {
         if (frame != nullptr) {
 
             bool diverging = false;
-            aditof::Metadata *metadata;
+            aditof::Metadata *metadata = nullptr;
             aditof::Status status =
                 frame->getData("metadata", (uint16_t **)&metadata);
             if (status == aditof::Status::OK && metadata != nullptr) {

@@ -51,14 +51,29 @@ Examples:
 
   # ADTF3066: fuse short-range mode 0 with long-range mode 7
   python %(prog)s --fuse 0,7 -o show
+
+  # ADTF3066: LR invalidation fusion on mode 7 (AB criterion)
+  python %(prog)s --fuse 7 --fusion-method lrinval --lrinval-type 1
+
+  # ADTF3066: two-LR-frames fusion of LR modes 7 and 7
+  python %(prog)s --fuse 7,7 --fusion-method twolr
+
+  # Lens scatter compensation on mode 0
+  python %(prog)s -m 0 --lens-scatter
 """
 )
 parser.add_argument('-m', '--mode', type=int, default=None,
                     help='Frame mode number ; required unless --fuse is given')
 parser.add_argument('-f', '--fuse', type=str, default='',
-                    help='ADTF3066 only: fuse an SR mode (0, 1, 3, 6) with an LR mode (7, 8), '
-                         'given as FIRST,SECOND e.g. --fuse 0,7 (the first mode leads). '
-                         'Overrides -m. Not supported with --ip')
+                    help='Mode fusion modes, FIRST[,SECOND] (the first mode leads). '
+                         'srlr: SR + LR (ADTF3066: SR 0, 1, 3, 6, LR 7, 8) e.g. 0,7; lrinval: one SR or LR mode e.g. 7; '
+                         'twolr: two LR modes of equal resolution e.g. 7,7. Overrides -m. Not supported with --ip')
+parser.add_argument('--fusion-method', type=str, choices=['srlr', 'lrinval', 'twolr'], default='srlr',
+                    help='Mode fusion method (default: srlr)')
+parser.add_argument('--lrinval-type', type=int, choices=[1, 2, 3, 4], default=1,
+                    help='lrinval criterion: 1 AB, 2 edge conf, 3 conf, 4 radial (default: 1)')
+parser.add_argument('--lens-scatter', action='store_true',
+                    help='Lens scatter compensation (non-PCM mode). Not with --fuse or --ip')
 parser.add_argument('-i', '--ip', type=str, default='',
                     help='IP address for network connection (omit for target)')
 parser.add_argument('-o', '--output', type=str, choices=['bin', 'snap', 'show'], default='show',
@@ -71,20 +86,24 @@ ip = args.ip
 output_type = args.output
 
 
-fuse_pair = None
+fuse_modes = None
 if args.fuse:
     try:
-        fuse_pair = tuple(int(v) for v in args.fuse.split(','))
+        fuse_modes = tuple(int(v) for v in args.fuse.split(','))
     except ValueError:
-        fuse_pair = ()
-    if len(fuse_pair) != 2:
-        print(f"Error: invalid --fuse '{args.fuse}': expected FIRST,SECOND e.g. --fuse 0,7")
+        fuse_modes = ()
+    expected = 1 if args.fusion_method == 'lrinval' else 2
+    if len(fuse_modes) != expected:
+        example = '7' if expected == 1 else '0,7'
+        print(f"Error: invalid --fuse '{args.fuse}' for {args.fusion_method}: e.g. --fuse {example}")
         exit(-1)
     if ip:
         print("Error: mode fusion is not supported with --ip")
         exit(-1)
 elif mode is None:
     parser.error("-m/--mode is required unless --fuse is given")
+if args.lens_scatter and (args.fuse or ip):
+    parser.error("--lens-scatter is not supported with --fuse or --ip")
 
 system = tof.System()
 
@@ -119,7 +138,7 @@ status = camera1.getAvailableModes(modes)
 print("camera1.getAvailableModes()", status)
 print(modes)
 
-if fuse_pair is None and int(mode) not in modes:
+if fuse_modes is None and int(mode) not in modes:
     print(f"Error: Unknown mode - {mode}")
     exit(-3)
 
@@ -128,14 +147,27 @@ status = camera1.getDetails(camDetails)
 print("camera1.getDetails()", status)
 print("camera1 details:", "id:", camDetails.cameraId, "connection:", camDetails.connection)
 
-if fuse_pair is not None:
-    first_mode, second_mode = fuse_pair
-    status = camera1.setModeFusion(first_mode, second_mode)
-    print("camera1.setModeFusion(", first_mode, ",", second_mode, ")", status)
+if fuse_modes is not None:
+    fusion = tof.ModeFusionConfig()
+    fusion.method = {'srlr': tof.ModeFusionMethod.SrLr,
+                     'lrinval': tof.ModeFusionMethod.LrInvalidation,
+                     'twolr': tof.ModeFusionMethod.TwoLrFrames}[args.fusion_method]
+    fusion.firstMode = fuse_modes[0]
+    if len(fuse_modes) > 1:
+        fusion.secondMode = fuse_modes[1]
+    if args.fusion_method == 'lrinval':
+        camera1.setFrameProcessParams({'lrInvalType': str(args.lrinval_type)}, fusion.firstMode)
+    status = camera1.setModeFusion(fusion)
+    print("camera1.setModeFusion(", args.fusion_method, fuse_modes, ")", status)
     if status != tof.Status.Ok:
         sys.exit(-1)
-    mode = f"{first_mode}_{second_mode}"
+    mode = "_".join(str(m) for m in fuse_modes)
 else:
+    if args.lens_scatter:
+        status = camera1.setLensScatterCompensation(True)
+        print("camera1.setLensScatterCompensation(True)", status)
+        if status != tof.Status.Ok:
+            sys.exit(-1)
     status = camera1.setMode(int(mode))
     print("camera1.setMode(",mode,")", status)
     if status != tof.Status.Ok:
@@ -245,6 +277,36 @@ print("Mode from metadata: ", imager_mode)
 EQ_TRIM = 0.005  # ignore this fraction of valid pixels at each end (stray / flying pixels)
 EQ_BLEND = 0.75  # 1 = fully equalised (most detail), 0 = linear (colour tracks distance)
 MM_RANGE = np.arange(65536, dtype=np.float32)
+EQ_NEIGHBOURS = 6  # of 8 neighbours that must be within 5 % depth for a pixel to count
+EQ_GAP_MM = 1000  # far depths beyond an empty gap this wide ...
+EQ_ISLAND = 0.10  # ... holding under this share of pixels are ignored (stray-light ghosts)
+
+def consistent_depth(depth):
+    """Valid depths (every 2nd pixel) that agree with most of their neighbours,
+    so scattered ghost / flying pixels (common in long-range modes) don't set the range."""
+    d = depth[::2, ::2].astype(np.float32)
+    h, w = d.shape
+    p = np.pad(d, 1)
+    tol = 0.05 * d
+    agree = np.zeros(d.shape, np.uint8)
+    for dy in range(3):
+        for dx in range(3):
+            if dy != 1 or dx != 1:
+                agree += np.abs(p[dy:dy + h, dx:dx + w] - d) <= tol
+    keep = (d > 0) & (agree >= EQ_NEIGHBOURS)
+    if not keep.any():
+        keep = d > 0
+    return d[keep].astype(np.uint16)
+
+def far_island_start(hist, total):
+    """First depth (mm) of a small far cluster cut off from the scene by an empty gap, else 65536."""
+    coarse = np.add.reduceat(hist, np.arange(0, 65536, 100))  # 100 mm bins
+    n = EQ_GAP_MM // 100
+    gap = np.convolve(coarse < 1e-4 * total, np.ones(n), "valid") == n
+    beyond = total - np.cumsum(coarse)
+    start = int(np.searchsorted(np.cumsum(hist), 0.5 * total)) // 100
+    cand = np.flatnonzero((gap & (beyond[n - 1:] < EQ_ISLAND * total))[start:])
+    return (start + cand[0]) * 100 if cand.size else 65536
 
 def equalize_cdf(depth):
     """Auto colour scale: clip-limited histogram equalisation of valid depth.
@@ -255,12 +317,13 @@ def equalize_cdf(depth):
     (e.g. a wall) can't swallow the colormap. The outer EQ_TRIM of pixels at each
     end are clamped, and the result is blended with a linear scale (EQ_BLEND).
     """
-    hist = np.bincount(depth[::2, ::2].astype(np.uint16, copy=False).ravel(),
-                       minlength=65536).astype(np.float32)
+    hist = np.bincount(consistent_depth(depth), minlength=65536).astype(np.float32)
     hist[0] = 0  # invalid depth
     total = hist.sum()
     if total == 0:
         return None
+    hist[far_island_start(hist, total):] = 0
+    total = hist.sum()
     cum = np.cumsum(hist)
     lo = int(np.searchsorted(cum, EQ_TRIM * total))
     hi = int(np.searchsorted(cum, (1 - EQ_TRIM) * total))

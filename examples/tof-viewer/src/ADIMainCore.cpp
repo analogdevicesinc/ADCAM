@@ -29,6 +29,7 @@
 #include "aditof/status_definitions.h"
 #include "aditof/version-kit.h"
 #include "aditof/version.h"
+#include <algorithm>
 #include <cmath>
 #include <fcntl.h>
 #include <fstream>
@@ -251,9 +252,23 @@ void ADIMainWindow::InitializeTooltips() {
         "WizardOnlineSelectMode",
         "Select camera operating mode (resolution and frame format)");
     ADIRegisterTooltip(
-        "WizardOnlineDynamicModeSwitching",
-        "When enabled, the camera automatically alternates between two "
-        "modes every frame");
+        "WizardOnlineDepthFeature",
+        "None: normal streaming.\n"
+        "Mode Fusion: frames are fused by the depth-compute library using "
+        "the selected Fusion Method.\n"
+        "Lens Scatter: raw frames with lens scatter compensation computed "
+        "on the host.\n"
+        "Mode Fusion and Lens Scatter cannot be used together");
+    ADIRegisterTooltip(
+        "WizardOnlineFusionMethod",
+        "SR/LR: one Short Range + one Long Range mode (HDR depth).\n"
+        "LR Invalidation: one Short or Long Range mode, multipath "
+        "invalidation.\n"
+        "Two LR Frames: two Long Range modes, flying-pixel rejection");
+    ADIRegisterTooltip(
+        "WizardOnlineLrInvalType",
+        "Criterion used to invalidate pixels before hole filling; same "
+        "value as lrInvalType in the Mode Fusion parameters");
     ADIRegisterTooltip(
         "WizardOnlineDynamicModeSwitchingSecondMode",
         "Second mode to alternate into; the mode selected above is used "
@@ -455,7 +470,7 @@ bool ADIMainWindow::StartImGUI(const ADIViewerArgs &args) {
 
     glfwMakeContextCurrent(window);
 
-    glfwSwapInterval(1); // Enable vsync
+    SetRenderRate(0);
 
     // Initialize OpenGL loader
 #if defined(IMGUI_IMPL_OPENGL_LOADER_GL3W)
@@ -650,6 +665,15 @@ std::shared_ptr<aditof::Camera> ADIMainWindow::GetActiveCamera() {
         return nullptr;
     }
     return m_view_instance->m_ctrl->m_cameras[m_selected_device_index];
+}
+
+void ADIMainWindow::SetRenderRate(uint16_t fps) {
+    // Redrawing faster than the camera only costs GPU time, which host depth
+    // compute shares; below 30 Hz the UI gets sluggish.
+    const GLFWvidmode *vidMode = glfwGetVideoMode(glfwGetPrimaryMonitor());
+    const int refreshHz = vidMode ? vidMode->refreshRate : 60;
+    const int targetHz = std::max<int>(fps, 30);
+    glfwSwapInterval(std::max(1, refreshHz / targetHz));
 }
 
 void ADIMainWindow::Render() {
@@ -852,6 +876,7 @@ void ADIMainWindow::Render() {
                 m_last_mode = m_mode_selection;
                 m_use_modified_ini_params = true;
                 m_is_playing = true;
+                StageFusionParamEdits();
                 m_ini_params.clear();
                 m_ini_by_mode.clear();
             }
@@ -1031,7 +1056,6 @@ void ADIMainWindow::ShowLoadAdsdParamsMenu() {
 
             m_ini_params.clear();
             m_ini_by_mode.clear();
-            UpdateFusionFromConfig();
         }
     }
 
@@ -1334,31 +1358,91 @@ void ADIMainWindow::ShowStartWizard() {
                                                  &m_mode_selection, true)) {
                     m_ini_params.clear();
                     m_ini_by_mode.clear();
-                    UpdateFusionFromConfig();
                 }
                 ImGuiExtensions::ADIShowTooltipFor("WizardOnlineSelectMode");
 
-                if (m_fusion_supported) {
+                if (!m_off_line) {
                     NewLine(5.0f);
 
-                    ImGuiExtensions::ADICheckbox("Mode Fusion",
-                                                 &m_dms_enabled);
+                    std::vector<std::pair<int, std::string>> depthFeatures;
+                    if (m_standard_supported) {
+                        depthFeatures.emplace_back(0, "None");
+                    }
+                    if (m_fusion_supported) {
+                        depthFeatures.emplace_back(1, "Mode Fusion");
+                    }
+                    if (m_lens_scatter_supported) {
+                        depthFeatures.emplace_back(2, "Lens Scatter");
+                    }
+                    int32_t feature = m_dms_enabled            ? 1
+                                      : m_lens_scatter_enabled ? 2
+                                                               : 0;
+                    if (ImGuiExtensions::ADIComboBox(
+                            "Depth Feature", "Selected Depth Feature",
+                            ImGuiSelectableFlags_None, depthFeatures, &feature,
+                            true)) {
+                        m_dms_enabled = (feature == 1);
+                        m_lens_scatter_enabled = (feature == 2);
+                    }
                     ImGuiExtensions::ADIShowTooltipFor(
-                        "WizardOnlineDynamicModeSwitching");
+                        "WizardOnlineDepthFeature");
+
+                    if (m_lens_scatter_enabled && !IsValidLensScatterMode()) {
+                        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+                                           "Lens Scatter needs a non-PCM "
+                                           "mode");
+                    }
 
                     if (m_dms_enabled) {
+                        static const std::vector<std::pair<int, std::string>>
+                            fusionMethods = {{1, "SR/LR"},
+                                             {2, "LR Invalidation"},
+                                             {3, "Two LR Frames"}};
+                        static const std::vector<std::pair<int, std::string>>
+                            lrInvalTypes = {{1, "1: AB threshold"},
+                                            {2, "2: Edge confidence"},
+                                            {3, "3: Confidence"},
+                                            {4, "4: Radial depth"}};
                         NewLine(5.0f);
                         ImGuiExtensions::ADIComboBox(
-                            "Second Mode", "Selected Second Mode",
-                            ImGuiSelectableFlags_None, m_cameraModesDropDown,
-                            &m_dms_second_mode_selection, true);
+                            "Fusion Method", "Selected Fusion Method",
+                            ImGuiSelectableFlags_None, fusionMethods,
+                            &m_fusion_method_selection, true);
                         ImGuiExtensions::ADIShowTooltipFor(
-                            "WizardOnlineDynamicModeSwitchingSecondMode");
+                            "WizardOnlineFusionMethod");
+                        NewLine(5.0f);
+                        if (FusionUsesSecondMode()) {
+                            ImGuiExtensions::ADIComboBox(
+                                "Second Mode", "Selected Second Mode",
+                                ImGuiSelectableFlags_None,
+                                m_cameraModesDropDown,
+                                &m_dms_second_mode_selection, true);
+                            ImGuiExtensions::ADIShowTooltipFor(
+                                "WizardOnlineDynamicModeSwitchingSecondMode");
+                        } else if (m_fusion_method_selection == 2) {
+                            // Edits the mode's lrInvalType (Mode Fusion params).
+                            const uint16_t primary =
+                                static_cast<uint16_t>(m_mode_selection);
+                            IniParamState &st = m_ini_by_mode[primary];
+                            LoadIniParamsForMode(primary, st);
+                            ImGuiExtensions::ADIComboBox(
+                                "LR Invalidation Type", "Selected Type",
+                                ImGuiSelectableFlags_None, lrInvalTypes,
+                                &st.lrInvalType, true);
+                            ImGuiExtensions::ADIShowTooltipFor(
+                                "WizardOnlineLrInvalType");
+                        }
                         if (!IsValidFusionPair()) {
-                            ImGui::TextColored(
-                                ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
-                                "Select one Short Range and one Long Range "
-                                "mode");
+                            const char *hint =
+                                m_fusion_method_selection == 2
+                                    ? "Select a Short Range or Long Range "
+                                      "mode"
+                                : m_fusion_method_selection == 3
+                                    ? "Select two Long Range modes"
+                                    : "Select one Short Range and one Long "
+                                      "Range mode";
+                            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+                                               "%s", hint);
                         }
                     }
                 }
@@ -1411,7 +1495,26 @@ void ADIMainWindow::ShowStartWizard() {
                 if (ImGuiExtensions::ADIButton(
                         "Start Streaming",
                         !m_is_playing &&
-                            (!m_dms_enabled || IsValidFusionPair()))) {
+                            (!m_dms_enabled || IsValidFusionPair()) &&
+                            (!m_lens_scatter_enabled ||
+                             IsValidLensScatterMode()))) {
+
+                    for (const auto &entry : m_ini_by_mode) {
+                        if (!entry.second.loaded) {
+                            continue;
+                        }
+                        std::map<std::string, std::string> changed;
+                        for (const auto &kv : entry.second.modified) {
+                            auto it = entry.second.original.find(kv.first);
+                            if (it == entry.second.original.end() ||
+                                it->second != kv.second) {
+                                changed[kv.first] = kv.second;
+                            }
+                        }
+                        if (!changed.empty()) {
+                            m_pending_modified_by_mode[entry.first] = changed;
+                        }
+                    }
                     setWorkingLabel("Starting streaming...");
                     setIsWorking(true);
                     m_start_streaming_offline = false;
