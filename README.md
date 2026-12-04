@@ -262,6 +262,7 @@ option(WITH_PYTHON "Build python bindings?" ON)
 option(WITH_NETWORK "Build network interface?" OFF)
 option(WITH_OFFLINE "Build offline interface?" ON)
 option(WITH_COMMAND_LINE_TOOLS "Build with command line tools?" ON)
+option(WITH_GMSL "Camera connected over GMSL3 SerDes (NVIDIA only)?" OFF)
 set(WITH_PLATFORM "AUTO" CACHE STRING "Platform selection") # Options: "AUTO", "NVIDIA", "RPI", "WSL2", or "HOST"
 ```
 
@@ -271,6 +272,7 @@ set(WITH_PLATFORM "AUTO" CACHE STRING "Platform selection") # Options: "AUTO", "
 * **WITH_NETWORK**: Builds ZMQ-based network interface (required for WSL2 networked setups). Default: OFF.
 * **WITH_OFFLINE**: Builds offline replay interface for playing back recorded `.adcam` files. Default: ON.
 * **WITH_COMMAND_LINE_TOOLS**: Builds command line tools. Default: ON.
+* **WITH_GMSL**: For an NVIDIA Jetson whose ToF camera is connected over the MAX96723A/MAX96726A GMSL3 SerDes link. The SDK then resets the ADSD3500 through `TOFISP_RST_L` (`PP.01`) instead of `PAC.00` (the GMSL power enable on that board), and sets the ADSD3500 MIPI output to 1.5 Gbps with deskew disabled. The GMSL link must already be brought up. Default: OFF.
 * **WITH_PLATFORM**: Sets the target platform for the build. Default: AUTO - ie, attempt to auto detect the platform.
   * **AUTO**: Auto detect between NVIDIA, Raspberry Pi, or Host device
   * **NVIDIA**: Forces a build for NVIDIA Jetson Orin Nano Dev Kit
