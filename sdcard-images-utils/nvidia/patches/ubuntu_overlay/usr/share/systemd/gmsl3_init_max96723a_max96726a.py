@@ -12,7 +12,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from smbus2 import SMBus, i2c_msg
 
-SCRIPT_VERSION = "2026-12-03.6"
+SCRIPT_VERSION = "2026-12-08.4"
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +158,9 @@ DESERIALIZER_CTRL3_LOCK_PIN_BIT = 0x01
 DESERIALIZER_GPIO_TUNNEL_BASE = 0x0200
 DESERIALIZER_GPIO_TUNNEL_BLOCK_SIZE = 8
 DESERIALIZER_GPIOX_2_OUT_DIS_BIT = 0x04
+DESERIALIZER_GPIOX_2_OUT_EN_VALUE = 0x00
+DESERIALIZER_GPIOX_2_RECVED_D_BIT = 0x80
+DESERIALIZER_GPIOX_1_IN_BIT = 0x01
 DESERIALIZER_GPIOD_0_TX_EN_BIT = 0x02
 DESERIALIZER_GPIOD_0_RX_EN_BIT = 0x01
 DESERIALIZER_GPIOD_0_TXRX_ID_SHIFT = 2
@@ -512,8 +515,9 @@ def configure_gpio_tunnel(bus: SMBus, serializer_addr: int, deser_mfp, ser_mfp,
 
         id_reg, id_name = rxid_reg, "RXID"
     elif direction == GPIO_TUNNEL_SENSOR_TO_HOST:
-        _i2c_write(bus, DESERIALIZER_ADDR, gpiox_2_reg + [DESERIALIZER_GPIOX_2_OUT_DIS_BIT],
-                   "\tGPIO{0}_2 (deserializer MFP{0}) | GPIO_OUT_DIS: tri-stated".format(deser_mfp))
+        # Receiving end: with the output disabled the level never reaches the host pin.
+        _i2c_write(bus, DESERIALIZER_ADDR, gpiox_2_reg + [DESERIALIZER_GPIOX_2_OUT_EN_VALUE],
+                   "\tGPIO{0}_2 (deserializer MFP{0}) | GPIO_OUT_DIS=0: drives the received level".format(deser_mfp))
 
         gpiod_0 |= DESERIALIZER_GPIOD_0_RX_EN_BIT
         gpiod_0 &= ~DESERIALIZER_GPIOD_0_TX_EN_BIT
@@ -650,6 +654,65 @@ def read_serializer_gpio_direction(bus: SMBus, serializer_addr: int, name: str) 
     logger.info(">>> read_serializer_gpio_direction(name=%s) = %s (GPIO_CFG0_%d=0x%02X, OUT_DIS=%s TX_EN=%s RX_EN=%s)",
                  name, direction, pin, cfg0, out_dis, tx_en, rx_en)
     return direction
+
+
+def read_deserializer_gpio_direction(bus: SMBus, name: str) -> str:
+    """Read back a deserializer MFP pin's Link D tunnel direction from GPIOD_0, in
+    DESERIALIZER_GPIO_PIN_TABLE terms: INPUT = level received from the serializer,
+    OUTPUT = level sent to the serializer."""
+    pin = _deserializer_mfp_pin_by_name(name)
+    _gpiox_2_reg, _gpiox_1_reg, gpiod_0_reg = _deserializer_gpio_tunnel_regs(pin)
+    gpiod_0 = _read_deserializer_reg(bus, gpiod_0_reg)
+    tx_en = bool(gpiod_0 & DESERIALIZER_GPIOD_0_TX_EN_BIT)
+    rx_en = bool(gpiod_0 & DESERIALIZER_GPIOD_0_RX_EN_BIT)
+    if rx_en and not tx_en:
+        direction = "INPUT"
+    elif tx_en and not rx_en:
+        direction = "OUTPUT"
+    else:
+        direction = "UNKNOWN (GPIOD_0=0x{:02X})".format(gpiod_0)
+    logger.info(">>> read_deserializer_gpio_direction(name=%s) = %s (MFP%d GPIOD_0=0x%02X, TX_EN_D=%s RX_EN_D=%s ID=%d)",
+                 name, direction, pin, gpiod_0, tx_en, rx_en,
+                 (gpiod_0 & DESERIALIZER_GPIOD_0_TXRX_ID_MASK) >> DESERIALIZER_GPIOD_0_TXRX_ID_SHIFT)
+    return direction
+
+
+def read_gpio_tunnel_level(bus: SMBus, tunnel: str) -> bool:
+    """Read a GPIO_TUNNELS tunnel's level at the deserializer: the MFP pin's GPIO_IN for a
+    host-to-sensor tunnel, the Link D received bit (GPIO_RECVED_D) for a sensor-to-host one."""
+    deser_mfp, ser_pin, _channel_id, direction = GPIO_TUNNELS[tunnel]
+    gpiox_2_reg, gpiox_1_reg, _gpiod_0_reg = _deserializer_gpio_tunnel_regs(_resolve_deserializer_mfp(deser_mfp))
+    if direction == GPIO_TUNNEL_HOST_TO_SENSOR:
+        source = "GPIO_IN"
+        level = bool(_read_deserializer_reg(bus, gpiox_1_reg) & DESERIALIZER_GPIOX_1_IN_BIT)
+    else:
+        source = "GPIO_RECVED_D"
+        level = bool(_read_deserializer_reg(bus, gpiox_2_reg) & DESERIALIZER_GPIOX_2_RECVED_D_BIT)
+    logger.info("%s(deserializer)<->%s(serializer) tunnel: %s=%s", deser_mfp, ser_pin, source, level)
+    return level
+
+
+def set_serializer_gpio_direction(bus: SMBus, serializer_addr: int, name: str, direction: str) -> None:
+    """Set a serializer GPIO pin's direction (OUTPUT/INPUT/HIZ), identified by its board
+    signal `name`; a GPIO_TUNNELS pin is set by re-applying its tunnel on both ends."""
+    if direction not in ("OUTPUT", "INPUT", "HIZ"):
+        raise GmslConfigError("Unknown GPIO direction '{}' - expected OUTPUT, INPUT or HIZ".format(direction))
+    if name in SERIALIZER_GPIO_RESERVED_NAMES:
+        raise GmslConfigError(
+            "GPIO '{}' (GPIO12-15) is reserved - --set-gpio-direction is not supported for it.".format(name))
+    pin = _serializer_gpio_pin_by_name(name)
+    logger.info(">>> set_serializer_gpio_direction(name=%s, direction=%s)", name, direction)
+    for deser_mfp, ser_pin, channel_id, tunnel_direction in GPIO_TUNNELS.values():
+        if ser_pin != name:
+            continue
+        tunnel_pin_direction = "INPUT" if tunnel_direction == GPIO_TUNNEL_SENSOR_TO_HOST else "OUTPUT"
+        if direction != tunnel_pin_direction:
+            raise GmslConfigError(
+                "GPIO '{}' is a GMSL tunnel pin and can only be set to {}".format(name, tunnel_pin_direction))
+        configure_gpio_tunnel(bus, serializer_addr, deser_mfp=deser_mfp, ser_mfp=ser_pin,
+                              channel_id=channel_id, direction=tunnel_direction)
+        return
+    configure_serializer_gpio_pin(bus, serializer_addr, pin, name, direction)
 
 
 def select_fsync_target(bus: SMBus, serializer_addr: int, target: str) -> None:
@@ -986,6 +1049,15 @@ Examples:
   Read back a named board-specific serializer GPIO's actual configured direction (OUTPUT/INPUT/HIZ):
     python3 gmsl3_init_max96723a_max96726a.py --get-gpio-direction GMSL_EN_RGB
 
+  Read back a deserializer MFP pin's GMSL tunnel direction (INPUT = from serializer, OUTPUT = to serializer):
+    python3 gmsl3_init_max96723a_max96726a.py --get-gpio-direction GMSL_CAM_FAULT
+
+  Print a GPIO tunnel's level as read at the deserializer (mfp0/mfp1: reset tunnels, mfp2: ToF ISP interrupt):
+    python3 gmsl3_init_max96723a_max96726a.py --check-mfp2-tunnel
+
+  Set a named serializer GPIO's direction at runtime (OUTPUT/INPUT/HIZ):
+    python3 gmsl3_init_max96723a_max96726a.py --set-gpio-direction TOFISP_GMSL_INTERRUPT INPUT
+
   Select which target's FSYNC line drives the shared GMSL_FSYNC net:
     python3 gmsl3_init_max96723a_max96726a.py --select-fsync-target GMSL_RGB_FSYNC
 
@@ -1031,7 +1103,19 @@ Examples:
                              "actual configured direction straight off the GPIO_CFG0 hardware bits "
                              "(by its SERIALIZER_GPIO_PIN_TABLE signal name, e.g. GMSL_EN_TOF) and "
                              "print OUTPUT/INPUT/HIZ/UNKNOWN. Unlike --get-gpio, works regardless "
-                             "of what SERIALIZER_GPIO_PIN_TABLE assumes.")
+                             "of what SERIALIZER_GPIO_PIN_TABLE assumes. A DESERIALIZER_GPIO_PIN_TABLE "
+                             "name (e.g. GMSL_CAM_FAULT) reports its Link D tunnel direction instead: "
+                             "INPUT = level received from the serializer, OUTPUT = level sent to it.")
+    parser.add_argument("--set-gpio-direction", nargs=2, metavar=("NAME", "DIRECTION"), default=None,
+                        help="Skip GMSL bring-up; set a serializer GPIO's direction (by its "
+                             "SERIALIZER_GPIO_PIN_TABLE signal name). DIRECTION is OUTPUT/INPUT/HIZ. "
+                             "OUTPUT also drives the pin LOW. A GMSL tunnel pin (GPIO0/1/2) only "
+                             "accepts its tunnel's direction (TOFISP_GMSL_INTERRUPT: INPUT) and is "
+                             "set by re-applying the tunnel on both serializer and deserializer.")
+    for tunnel, (deser_mfp, ser_pin, _channel_id, _direction) in GPIO_TUNNELS.items():
+        parser.add_argument("--check-{}-tunnel".format(tunnel), action="store_true",
+                            help="Skip GMSL bring-up; print the {}(deserializer)<->{}(serializer) tunnel's "
+                                 "level as read at the deserializer (HIGH/LOW)".format(deser_mfp, ser_pin))
     parser.add_argument("--select-fsync-target", choices=FSYNC_TARGETS, default=None,
                         help="Skip GMSL bring-up; select which target's FSYNC line drives the "
                              "shared GMSL_FSYNC net (deserializer MFP4) - the other two FSYNC_TARGETS "
@@ -1085,8 +1169,13 @@ Examples:
         DESERIALIZER_DESKEW_PERIODIC_ENABLED = True
         DESERIALIZER_DESKEW_PERIOD_BITS = DESERIALIZER_DESKEW_PERIOD_CHOICES[args.deskew_period]
 
+    check_tunnel = next((t for t in GPIO_TUNNELS if getattr(args, "check_{}_tunnel".format(t))), None)
+
     try:
-        if args.clear_ser_error is not None:
+        if check_tunnel is not None:
+            with SMBus(args.bus) as bus:
+                print("HIGH" if read_gpio_tunnel_level(bus, check_tunnel) else "LOW")
+        elif args.clear_ser_error is not None:
             with SMBus(args.bus) as bus:
                 serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
                 clear_serializer_errors(bus, serializer_addr, args.clear_ser_error)
@@ -1116,9 +1205,22 @@ Examples:
                 value = get_serializer_gpio_output(bus, serializer_addr, args.get_gpio)
                 print("HIGH" if value else "LOW")
         elif args.get_gpio_direction is not None:
+            gpio_name = args.get_gpio_direction
+            with SMBus(args.bus) as bus:
+                if any(gpio_name == n for n, _d in SERIALIZER_GPIO_PIN_TABLE.values()):
+                    serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
+                    print(read_serializer_gpio_direction(bus, serializer_addr, gpio_name))
+                elif any(gpio_name == n for n, _d in DESERIALIZER_GPIO_PIN_TABLE.values()):
+                    print(read_deserializer_gpio_direction(bus, gpio_name))
+                else:
+                    raise GmslConfigError(
+                        "Unknown GPIO name '{}' - not found in SERIALIZER_GPIO_PIN_TABLE or "
+                        "DESERIALIZER_GPIO_PIN_TABLE".format(gpio_name))
+        elif args.set_gpio_direction is not None:
+            gpio_name, gpio_direction = args.set_gpio_direction
             with SMBus(args.bus) as bus:
                 serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
-                print(read_serializer_gpio_direction(bus, serializer_addr, args.get_gpio_direction))
+                set_serializer_gpio_direction(bus, serializer_addr, gpio_name, gpio_direction.upper())
         elif args.select_fsync_target is not None:
             with SMBus(args.bus) as bus:
                 serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
