@@ -32,7 +32,10 @@ run_interrupt_sequence() {
 
 run_interrupt_sequence_config3() {
     # GMSL_CAM_FAULT/TOFISP_GMSL_INTERRUPT tunnel (mfp2) is already wired up as
-    # part of the GMSL link bring-up - only the ADSD3500-side mode select is needed.
+    # part of the GMSL link bring-up - only the FSYNC tunnel has to be turned off.
+    echo "Disabling the GMSL_FSYNC tunnel to GMSL_TOF_FSYNC..."
+    python3 /usr/share/systemd/gmsl3_init_max96723a_max96726a.py --disable-fsync-target GMSL_TOF_FSYNC
+
     discover_adsd3500_nodes
     v4l2-ctl --set-ctrl="fsync_trigger=${MODE_INTERRUPT}" -d "$SUBDEV_PATH"
 }
