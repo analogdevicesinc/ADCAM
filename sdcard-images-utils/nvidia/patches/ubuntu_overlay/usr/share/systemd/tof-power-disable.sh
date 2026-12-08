@@ -125,14 +125,14 @@ run_tof_rgb_over_gmsl_power_disable_sequence() {
     echo "Disabling GMSL power (${GMSL_PWR_EN_GPIO_NAME})..."
     set_named_gpio "$GMSL_PWR_EN_GPIO_NAME" "$GMSL_PWR_EN_GPIO_NUM" $GPIO_LOW
 
-    echo "Waiting 2 seconds..."
-    sleep 2
+    echo "Waiting 5 seconds..."
+    sleep 5
 
     echo "Disabling POC power (${POC_PWR_EN_GPIO_NAME})..."
     set_named_gpio "$POC_PWR_EN_GPIO_NAME" "$POC_PWR_EN_GPIO_NUM" $GPIO_LOW
 
-    echo "Waiting 2 seconds..."
-    sleep 2
+    echo "Waiting 5 seconds..."
+    sleep 5
 
     echo "ToF+RGB over GMSL power disable sequence completed."
 }
