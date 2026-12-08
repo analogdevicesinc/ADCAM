@@ -185,6 +185,9 @@ run_tof_rgb_over_gmsl_power_sequence() {
     echo "Reading non-zero SerDes error-flag registers..."
     python3 gmsl3_init_max96723a_max96726a.py --read-error-flags
 
+    echo "Configuring the ToF ISP interrupt tunnel (TOFISP_GMSL_INTERRUPT as input)..."
+    python3 gmsl3_init_max96723a_max96726a.py --set-gpio-direction TOFISP_GMSL_INTERRUPT INPUT
+
     echo "ToF+RGB over GMSL power sequence completed."
 }
 

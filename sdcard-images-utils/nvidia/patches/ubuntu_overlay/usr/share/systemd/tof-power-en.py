@@ -42,7 +42,7 @@ except ImportError:  # pragma: no cover
     from smbus import SMBus
 
 # Bump on every edit - logged on every run so a stale copy on the target is obvious.
-SCRIPT_VERSION = "2026-12-03.2"
+SCRIPT_VERSION = "2026-12-08.1"
 
 # GMSL serializer helper (reads back the live GPIO_IN level on each camera reset
 # tunnel; resets are driven via direct Jetson GPIOs wired to the deserializer's
@@ -489,7 +489,7 @@ def run_gmsl_power_sequence():
         # Read back the serializer's own GPIO_OUT bit (over I2C/GMSL) for every
         # enable/reset pin driven via set_serializer_gpio_output() above.
         for name in ("GMSL_IMU_RESET_L", "GMSL_EN_TOFISP", "GMSL_TOFISP_BS0",
-                     "GMSL_EN_TOF", "GMSL_EN_RGBISP", "GMSL_EN_RGB", "TOFISP_GMSL_INTERRUPT"):
+                     "GMSL_EN_TOF", "GMSL_EN_RGBISP", "GMSL_EN_RGB"):
             value = get_serializer_gpio_output(bus, serializer_addr, name)
             print("{} = {}".format(name, "HIGH" if value else "LOW"))
 
