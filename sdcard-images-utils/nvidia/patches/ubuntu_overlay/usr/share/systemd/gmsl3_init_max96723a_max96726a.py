@@ -12,7 +12,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from smbus2 import SMBus, i2c_msg
 
-SCRIPT_VERSION = "2026-12-08.4"
+SCRIPT_VERSION = "2026-12-08.8"
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +110,7 @@ DESERIALIZER_DESKEW_ENABLE_BIT = 0x80
 DESERIALIZER_DESKEW_WIDTH_WIDEST = 0x07
 DESERIALIZER_DESKEW_AUTO_ENABLE_WIDEST = DESERIALIZER_DESKEW_ENABLE_BIT | DESERIALIZER_DESKEW_WIDTH_WIDEST
 DESERIALIZER_DESKEW_DISABLE = 0x00
+DESERIALIZER_DESKEW_REQUIRED_THRESHOLD_MBPS = 1500
 
 DESERIALIZER_DESKEW_PERIOD_CHOICES = {
     "1": 0b000, "2": 0b001, "4": 0b010, "8": 0b011,
@@ -168,6 +169,7 @@ DESERIALIZER_GPIOD_0_TXRX_ID_MASK = 0x7C
 MFP9_CHANNEL_ID = 0
 MFP10_CHANNEL_ID = 1
 MFP6_CHANNEL_ID = 2
+MFP4_CHANNEL_ID = 3
 
 DESERIALIZER_GPIO_PIN_TABLE = {
     0: ("GMSL_SPI_MOSI", None),
@@ -215,8 +217,6 @@ SERIALIZER_MIPI_RX0_DESKEW_EN_BIT = 0x80
 SERIALIZER_MIPI_RX0_LANE_COUNT_MASK = 0x60
 SERIALIZER_MIPI_RX0_LANE_COUNT_2LANE = 0x20
 SERIALIZER_MIPI_DESKEW_REQUIRED_THRESHOLD_MBPS = 1500
-
-SERIALIZER_MIPI_INPUT_DESKEW_ENABLED = False
 
 SERIALIZER_MIPI_RX0_CTRL1_REG = [0xA4, 0x05]
 SERIALIZER_MIPI_INPUT_DESKEW_ENABLED_RGB = False
@@ -716,17 +716,39 @@ def set_serializer_gpio_direction(bus: SMBus, serializer_addr: int, name: str, d
 
 
 def select_fsync_target(bus: SMBus, serializer_addr: int, target: str) -> None:
-    """Select which camera/IMU's FSYNC line drives the shared GMSL_FSYNC net
-    (deserializer MFP4): `target` (one of FSYNC_TARGETS) is configured as OUTPUT,
-    the other two are forced to HIZ (tri-stated) to avoid bus contention on the
-    shared net - e.g. select_fsync_target(bus, addr, "GMSL_RGB_FSYNC") drives RGB's
-    FSYNC and tri-states GMSL_TOF_FSYNC/GMSL_IMU_FSYNC."""
+    """Tunnel the deserializer's GMSL_FSYNC (MFP4) to serializer FSYNC pin `target` (one of
+    FSYNC_TARGETS), which then drives the received level; the other two are set to HIZ."""
     if target not in FSYNC_TARGETS:
         raise GmslConfigError("Unknown FSYNC target '{}' - expected one of {}".format(target, FSYNC_TARGETS))
     logger.info(">>> select_fsync_target(target=%s)", target)
     for name in FSYNC_TARGETS:
-        pin = _serializer_gpio_pin_by_name(name)
-        configure_serializer_gpio_pin(bus, serializer_addr, pin, name, "OUTPUT" if name == target else "HIZ")
+        if name != target:
+            configure_serializer_gpio_pin(bus, serializer_addr, _serializer_gpio_pin_by_name(name), name, "HIZ")
+    configure_gpio_tunnel(bus, serializer_addr, deser_mfp="GMSL_FSYNC", ser_mfp=target,
+                          channel_id=MFP4_CHANNEL_ID, direction=GPIO_TUNNEL_HOST_TO_SENSOR)
+
+
+def disable_fsync_target(bus: SMBus, serializer_addr: int, target: str) -> None:
+    """Set serializer FSYNC pin `target` to HIZ and stop the deserializer's GMSL_FSYNC (MFP4)
+    tunnel transmit, unless another FSYNC_TARGETS pin is still receiving it."""
+    if target not in FSYNC_TARGETS:
+        raise GmslConfigError("Unknown FSYNC target '{}' - expected one of {}".format(target, FSYNC_TARGETS))
+    logger.info(">>> disable_fsync_target(target=%s)", target)
+    configure_serializer_gpio_pin(bus, serializer_addr, _serializer_gpio_pin_by_name(target), target, "HIZ")
+    for name in FSYNC_TARGETS:
+        if name == target:
+            continue
+        cfg0 = _read_serializer_reg(bus, serializer_addr,
+                                    _serializer_gpio_cfg0_reg(_serializer_gpio_pin_by_name(name)))
+        if cfg0 & SERIALIZER_GPIO_CFG0_RX_EN_BIT:
+            logger.info("\tGMSL_FSYNC tunnel left enabled: %s is still receiving it", name)
+            return
+    deser_mfp = _deserializer_mfp_pin_by_name("GMSL_FSYNC")
+    _gpiox_2_reg, _gpiox_1_reg, gpiod_0_reg = _deserializer_gpio_tunnel_regs(deser_mfp)
+    gpiod_0 = _read_deserializer_reg(bus, gpiod_0_reg)
+    gpiod_0 &= ~(DESERIALIZER_GPIOD_0_TX_EN_BIT | DESERIALIZER_GPIOD_0_RX_EN_BIT)
+    _i2c_write(bus, DESERIALIZER_ADDR, gpiod_0_reg + [gpiod_0],
+               "\tGPIOD_0 (deserializer MFP{}) | GPIO_TX_EN_D=0, GPIO_RX_EN_D=0: tunnel disabled".format(deser_mfp))
 
 
 def _configure_deserializer_link(bus: SMBus) -> None:
@@ -762,6 +784,12 @@ def _configure_deserializer_link(bus: SMBus) -> None:
     logger.info("\t120 msec delay")
 
 
+def _tof_deskew_enabled() -> bool:
+    # Strictly above the threshold: ToF at 1500 Mbps/lane is validated on this board with deskew off.
+    return (DESERIALIZER_MIPI_FREQ_MBPS.get(DESERIALIZER_MIPI_OUTPUT_FREQ, 0)
+            > DESERIALIZER_DESKEW_REQUIRED_THRESHOLD_MBPS)
+
+
 def _configure_serializer_mipi_input(bus: SMBus, serializer_addr: int) -> None:
     """Configure the serializer's CSI-2 inputs (Port A: ADSD3500 ToF, Port B: RGB), 2 lanes each."""
     logger.info(">>> _configure_serializer_mipi_input()")
@@ -770,14 +798,15 @@ def _configure_serializer_mipi_input(bus: SMBus, serializer_addr: int) -> None:
 
     mipi_rx0 = _read_serializer_reg(bus, serializer_addr, SERIALIZER_MIPI_RX0_REG)
     mipi_rx0 = (mipi_rx0 & ~SERIALIZER_MIPI_RX0_LANE_COUNT_MASK) | SERIALIZER_MIPI_RX0_LANE_COUNT_2LANE
-    if SERIALIZER_MIPI_INPUT_DESKEW_ENABLED:
+    tof_deskew_enabled = _tof_deskew_enabled()
+    if tof_deskew_enabled:
         mipi_rx0 |= SERIALIZER_MIPI_RX0_DESKEW_EN_BIT
     else:
         mipi_rx0 &= ~SERIALIZER_MIPI_RX0_DESKEW_EN_BIT
     _i2c_write(bus, serializer_addr, SERIALIZER_MIPI_RX0_REG + [mipi_rx0],
-               "\tCSI_RX_CTRL_0__MIPI_RX0 (Port A, ToF) | LANE_COUNT: 2 Lane | DESKEW_EN: {} (required >= {} Mbps/lane)".format(
-                   "Enabled" if SERIALIZER_MIPI_INPUT_DESKEW_ENABLED else "Disabled",
-                   SERIALIZER_MIPI_DESKEW_REQUIRED_THRESHOLD_MBPS))
+               "\tCSI_RX_CTRL_0__MIPI_RX0 (Port A, ToF) | LANE_COUNT: 2 Lane | DESKEW_EN: {} (enabled above {} Mbps/lane)".format(
+                   "Enabled" if tof_deskew_enabled else "Disabled",
+                   DESERIALIZER_DESKEW_REQUIRED_THRESHOLD_MBPS))
 
     mipi_rx0_ctrl1 = _read_serializer_reg(bus, serializer_addr, SERIALIZER_MIPI_RX0_CTRL1_REG)
     mipi_rx0_ctrl1 = (mipi_rx0_ctrl1 & ~SERIALIZER_MIPI_RX0_LANE_COUNT_MASK) | SERIALIZER_MIPI_RX0_LANE_COUNT_2LANE
@@ -878,10 +907,10 @@ def _configure_deserializer_mipi_output(bus: SMBus) -> None:
         DESERIALIZER_DPLL0_REG, DESERIALIZER_MIPI_FREQ_REG, DESERIALIZER_MIPI_OUTPUT_FREQ_RGB,
         "Controller 2 / PHY2 (RGB)")
 
-    def _configure_deskew(init_reg, per_reg, output_freq_mbps, controller_label):
+    def _configure_deskew(init_reg, per_reg, output_freq_mbps, controller_label, init_enabled=False):
         periodic_enabled = DESERIALIZER_DESKEW_PERIODIC_ENABLED
-        # Deskew stays off unless --deskew-period is given.
-        deskew_init_value = DESERIALIZER_DESKEW_AUTO_ENABLE_WIDEST if periodic_enabled else DESERIALIZER_DESKEW_DISABLE
+        init_enabled = init_enabled or periodic_enabled
+        deskew_init_value = DESERIALIZER_DESKEW_AUTO_ENABLE_WIDEST if init_enabled else DESERIALIZER_DESKEW_DISABLE
         deskew_per_value = ((DESERIALIZER_DESKEW_ENABLE_BIT
                              | (DESERIALIZER_DESKEW_PERIOD_BITS << 3)
                              | DESERIALIZER_DESKEW_WIDTH_WIDEST)
@@ -891,7 +920,7 @@ def _configure_deserializer_mipi_output(bus: SMBus) -> None:
         _i2c_write(bus, DESERIALIZER_ADDR, init_reg + [deskew_init_value],
                    "\tDESKEW_INIT ({}): {} (output is {} Mbps/lane)".format(
                        controller_label,
-                       "auto-enabled" if periodic_enabled else "disabled",
+                       "auto-enabled" if init_enabled else "disabled",
                        output_freq_mbps))
         _i2c_write(bus, DESERIALIZER_ADDR, per_reg + [deskew_per_value],
                    "\tDESKEW_PER ({}): {}".format(
@@ -899,7 +928,7 @@ def _configure_deserializer_mipi_output(bus: SMBus) -> None:
                        "enabled, every {} frame(s)".format(deskew_period_frames) if periodic_enabled else "disabled"))
 
     _configure_deskew(DESERIALIZER_DESKEW_INIT_CTRL1_REG, DESERIALIZER_DESKEW_PER_CTRL1_REG,
-                       output_freq_mbps, "Controller 1 (ToF)")
+                       output_freq_mbps, "Controller 1 (ToF)", init_enabled=_tof_deskew_enabled())
     _configure_deskew(DESERIALIZER_DESKEW_INIT_REG, DESERIALIZER_DESKEW_PER_REG,
                        output_freq_mbps_rgb, "Controller 2 (RGB)")
 
@@ -1058,8 +1087,11 @@ Examples:
   Set a named serializer GPIO's direction at runtime (OUTPUT/INPUT/HIZ):
     python3 gmsl3_init_max96723a_max96726a.py --set-gpio-direction TOFISP_GMSL_INTERRUPT INPUT
 
-  Select which target's FSYNC line drives the shared GMSL_FSYNC net:
-    python3 gmsl3_init_max96723a_max96726a.py --select-fsync-target GMSL_RGB_FSYNC
+  Tunnel the deserializer's GMSL_FSYNC to one serializer FSYNC output (the other two go HIZ):
+    python3 gmsl3_init_max96723a_max96726a.py --enable-fsync-target GMSL_TOF_FSYNC
+
+  Disable that tunnel and set the serializer FSYNC pin back to HIZ:
+    python3 gmsl3_init_max96723a_max96726a.py --disable-fsync-target GMSL_TOF_FSYNC
 
   Configure only the board-specific serializer GPIO pins (skip full bring-up):
     python3 gmsl3_init_max96723a_max96726a.py --configure-serializer-gpios
@@ -1116,17 +1148,22 @@ Examples:
         parser.add_argument("--check-{}-tunnel".format(tunnel), action="store_true",
                             help="Skip GMSL bring-up; print the {}(deserializer)<->{}(serializer) tunnel's "
                                  "level as read at the deserializer (HIGH/LOW)".format(deser_mfp, ser_pin))
-    parser.add_argument("--select-fsync-target", choices=FSYNC_TARGETS, default=None,
-                        help="Skip GMSL bring-up; select which target's FSYNC line drives the "
-                             "shared GMSL_FSYNC net (deserializer MFP4) - the other two FSYNC_TARGETS "
-                             "are forced to HIZ to avoid bus contention on the shared net.")
+    parser.add_argument("--enable-fsync-target", choices=FSYNC_TARGETS, default=None,
+                        help="Skip GMSL bring-up; tunnel the deserializer's GMSL_FSYNC (MFP4) to the "
+                             "selected serializer FSYNC pin, which becomes an output driven by the "
+                             "tunnel; the other two FSYNC_TARGETS are set to HIZ.")
+    parser.add_argument("--disable-fsync-target", choices=FSYNC_TARGETS, default=None,
+                        help="Skip GMSL bring-up; set the selected serializer FSYNC pin to HIZ and "
+                             "disable the deserializer's GMSL_FSYNC (MFP4) tunnel, unless another "
+                             "FSYNC_TARGETS pin is still receiving it.")
     parser.add_argument("--configure-serializer-gpios", action="store_true",
                         help="Skip GMSL bring-up; configure only the board-specific serializer GPIO "
                              "pins (SERIALIZER_GPIO_PIN_TABLE), not GPIO0/GPIO1/GPIO2's tunnels")
     parser.add_argument("--mipi-freq-tof", choices=sorted(DESERIALIZER_MIPI_FREQ_CHOICES, key=int),
                         default=None,
                         help="Override DESERIALIZER_MIPI_OUTPUT_FREQ (ToF, Mbps/lane) for this run "
-                             "only, without editing the script")
+                             "only, without editing the script. Above 1500, initial lane deskew is "
+                             "enabled on the ToF output and on the serializer's ToF input")
     parser.add_argument("--mipi-freq-rgb", choices=sorted(DESERIALIZER_MIPI_FREQ_CHOICES, key=int),
                         default=None,
                         help="Override DESERIALIZER_MIPI_OUTPUT_FREQ_RGB (RGB, Mbps/lane) for this "
@@ -1136,7 +1173,7 @@ Examples:
                         help="Opt in to periodic lane-deskew recalibration every N frames for "
                              "this run only (off by default - the Jetson only needs the one-time "
                              "initial deskew before the first frame, not per-frame recalibration). "
-                             "Only applies when deskew is enabled, i.e. --mipi-freq-tof >= 1500")
+                             "Also enables initial deskew, on both the ToF and RGB outputs at any rate")
     parser.add_argument("--clear-ser-error", choices=sorted(SERIALIZER_ERROR_CLEAR_WRITES), default=None,
                         help="Skip GMSL bring-up; write-to-clear serializer error flags: 'boot' "
                              "(VDD18 + loss-of-lock, raised by camera power-up) or 'rx' "
@@ -1221,10 +1258,14 @@ Examples:
             with SMBus(args.bus) as bus:
                 serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
                 set_serializer_gpio_direction(bus, serializer_addr, gpio_name, gpio_direction.upper())
-        elif args.select_fsync_target is not None:
+        elif args.enable_fsync_target is not None:
             with SMBus(args.bus) as bus:
                 serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
-                select_fsync_target(bus, serializer_addr, args.select_fsync_target)
+                select_fsync_target(bus, serializer_addr, args.enable_fsync_target)
+        elif args.disable_fsync_target is not None:
+            with SMBus(args.bus) as bus:
+                serializer_addr = _detect_serializer_addr(bus, SERIALIZER_ADDR_CANDIDATES)
+                disable_fsync_target(bus, serializer_addr, args.disable_fsync_target)
         else:
             bring_up_gmsl_link(args.bus)
     except GmslConfigError as exc:

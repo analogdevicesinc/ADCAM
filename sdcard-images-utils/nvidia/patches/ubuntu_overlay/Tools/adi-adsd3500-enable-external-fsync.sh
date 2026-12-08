@@ -32,7 +32,7 @@ run_external_fsync_sequence() {
 
 run_external_fsync_sequence_config3() {
     echo "Selecting GMSL_TOF_FSYNC as the active FSYNC target..."
-    python3 /usr/share/systemd/gmsl3_init_max96723a_max96726a.py --select-fsync-target GMSL_TOF_FSYNC
+    python3 /usr/share/systemd/gmsl3_init_max96723a_max96726a.py --enable-fsync-target GMSL_TOF_FSYNC
 
     discover_adsd3500_nodes
     v4l2-ctl --set-ctrl="fsync_trigger=${MODE_EXT_FSYNC}" -d "$SUBDEV_PATH"
