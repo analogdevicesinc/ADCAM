@@ -178,7 +178,12 @@ There are two options for pointing these libraries:
 └── libtofi_ls_config.so
 ```
 
-Lens scatter compensation uses its own build of the two libraries, **libtofi_ls_compute.so** and **libtofi_ls_config.so**. Place them in the same libraries folder (e.g. `../libs/`); they are installed next to libaditof. Both libraries are loaded at run time and can be overridden with the **ADITOF_TOFI_LIBDIR** and **ADITOF_TOFI_LENS_SCATTER_LIBDIR** environment variables. Without the lens scatter build, lens scatter compensation is unavailable and the tof-viewer and pygame example do not offer it.
+Lens scatter compensation runs on CUDA (GPU) or NEON (CPU); **Auto** (default) uses CUDA on NVIDIA when available, else NEON.
+
+* **CUDA**: its own build of the two libraries, **libtofi_ls_compute.so** and **libtofi_ls_config.so**. Place them in the same libraries folder (e.g. `../libs/`); they are installed next to libaditof. Needs a usable CUDA GPU.
+* **NEON**: the ARM64 NEON build of **libtofi_compute.so** (ARM64-Rel5.3.0 or later). It loads the FFTW library **libfftw3f.so.3** at run time, so install it with `sudo apt install libfftw3-single3`, or put the libfftw3f.so.3 shipped with the library in a folder listed in **LD_LIBRARY_PATH** (a copy only next to libtofi_compute.so is not found).
+
+Both libraries are loaded at run time and can be overridden with the **ADITOF_TOFI_LIBDIR** and **ADITOF_TOFI_LENS_SCATTER_LIBDIR** environment variables. Without either backend, lens scatter compensation is unavailable and the tof-viewer and pygame example do not offer it.
 
 ### 2. Cloning the Repo
 
