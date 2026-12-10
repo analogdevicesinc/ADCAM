@@ -35,7 +35,7 @@ readonly BACKUP_DIR="/root/adi_tof_backup_$(date +%Y%m%d_%H%M%S)"
 
 # Boot configuration labels
 readonly DEFAULT_LABEL="ADSD3500-DUAL+ADSD3100"
-readonly KERNEL_VERSION="6.8.12-adi-1021-tegra"
+readonly KERNEL_VERSION="6.8.12-adi-1029-tegra"
 
 # Exit codes
 readonly EXIT_SUCCESS=0

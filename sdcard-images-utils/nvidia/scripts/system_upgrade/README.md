@@ -25,7 +25,7 @@ patch on an **NVIDIA Jetson Orin Nano** running JetPack 6.2.1.
 
 | File | Description |
 |------|-------------|
-| `Image` | ADI kernel image (`6.8.12-adi-1021-tegra`) |
+| `Image` | ADI kernel image (`6.8.12-adi-1029-tegra`) |
 | `kernel_supplements.tbz2` | Kernel modules and firmware supplement archive |
 | `tegra234-p3767-camera-p3768-*.dtbo` | Device tree overlay(s) |
 | `sw-versions` | Software version manifest |

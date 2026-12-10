@@ -30,7 +30,7 @@ VALIDATION_REPORT="/boot/adi-patch-validation-report.txt"
 
 # Configuration
 extlinux_conf_file="/boot/extlinux/extlinux.conf"
-ADI_KERNEL_VERSION="6.8.12-adi-1021-tegra"
+ADI_KERNEL_VERSION="6.8.12-adi-1029-tegra"
 ADI_KERNEL_MODULES_DIR="/lib/modules/${ADI_KERNEL_VERSION}"
 
 # Device validation configuration
