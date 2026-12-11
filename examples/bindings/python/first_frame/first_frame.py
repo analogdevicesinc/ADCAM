@@ -157,6 +157,16 @@ if fuse_modes is not None:
         fusion.secondMode = fuse_modes[1]
     if args.fusion_method == 'lrinval':
         camera1.setFrameProcessParams({'lrInvalType': str(args.lrinval_type)}, fusion.firstMode)
+    else:
+        status, partners = camera1.getModeFusionPartners(fusion.method, fusion.firstMode)
+        if status != tof.Status.Ok:
+            print("camera1.getModeFusionPartners()", status)
+            sys.exit(-1)
+        if fusion.secondMode not in {m for m, _ in partners}:
+            valid = ", ".join(f"{m} ({name})" for m, name in sorted(partners))
+            print(f"Error: mode {fusion.secondMode} cannot be fused with mode "
+                  f"{fusion.firstMode}; valid second modes: {valid or 'none'}")
+            sys.exit(-1)
     status = camera1.setModeFusion(fusion)
     print("camera1.setModeFusion(", args.fusion_method, fuse_modes, ")", status)
     if status != tof.Status.Ok:

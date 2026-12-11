@@ -53,6 +53,7 @@
 #include <inttypes.h>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -180,6 +181,32 @@ static bool parseFusionMethod(const std::string &value,
         return false;
     }
     return true;
+}
+
+/**
+ * @brief Check a fusion pair against Camera::getModeFusionPartners()
+ * @param[in] camera The initialized camera
+ * @param[in] fusion The requested fusion; must use a second mode
+ * @return true if secondMode can be fused with firstMode
+ */
+static bool isValidFusionPair(Camera &camera, const ModeFusionConfig &fusion) {
+    std::set<std::pair<uint8_t, std::string>> partners;
+    if (camera.getModeFusionPartners(fusion.method, fusion.firstMode,
+                                     partners) != Status::OK) {
+        return false;
+    }
+    std::string valid;
+    for (const auto &p : partners) {
+        if (p.first == fusion.secondMode) {
+            return true;
+        }
+        valid += " " + std::to_string(p.first) + " (" + p.second + ")";
+    }
+    LOG(ERROR) << "Mode " << static_cast<int>(fusion.secondMode)
+               << " cannot be fused with mode "
+               << static_cast<int>(fusion.firstMode)
+               << "; valid second modes:" << (valid.empty() ? " none" : valid);
+    return false;
 }
 
 int main(int argc, char *argv[]) {
@@ -413,6 +440,8 @@ int main(int argc, char *argv[]) {
             std::map<std::string, std::string> params = {
                 {"lrInvalType", command_map["-lrinval-type"].value}};
             camera->setFrameProcessParams(params, fusion.firstMode);
+        } else if (!isValidFusionPair(*camera, fusion)) {
+            return -1;
         }
         status = camera->setModeFusion(fusion);
         if (status != Status::OK) {

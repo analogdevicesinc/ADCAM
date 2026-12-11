@@ -207,17 +207,34 @@ void ADIMainWindow::UpdateOfflineFrameTypeAvailability() {
 }
 
 bool ADIMainWindow::IsValidFusionPair() const {
-    const uint8_t first = static_cast<uint8_t>(m_mode_selection);
-    const uint8_t second = static_cast<uint8_t>(m_dms_second_mode_selection);
-    auto isSR = [this](uint8_t m) { return m_short_range_modes.count(m) > 0; };
-    auto isLR = [this](uint8_t m) { return m_long_range_modes.count(m) > 0; };
-    switch (static_cast<aditof::ModeFusionMethod>(m_fusion_method_selection)) {
-    case aditof::ModeFusionMethod::LrInvalidation:
-        return isLR(first) || isSR(first);
-    case aditof::ModeFusionMethod::TwoLrFrames:
-        return isLR(first) && isLR(second);
-    default:
-        return (isLR(first) && isSR(second)) || (isSR(first) && isLR(second));
+    if (!FusionUsesSecondMode()) {
+        const uint8_t first = static_cast<uint8_t>(m_mode_selection);
+        return m_long_range_modes.count(first) > 0 ||
+               m_short_range_modes.count(first) > 0;
+    }
+    return std::any_of(m_fusion_partners.begin(), m_fusion_partners.end(),
+                       [this](const std::pair<int, std::string> &p) {
+                           return p.first == m_dms_second_mode_selection;
+                       });
+}
+
+void ADIMainWindow::UpdateFusionPartners() {
+    m_fusion_partners.clear();
+    auto camera = GetActiveCamera();
+    // The SDK logs an error for a mode the camera does not have.
+    if (!camera || !FusionUsesSecondMode() ||
+        m_cameraModesLookup.count(m_mode_selection) == 0) {
+        return;
+    }
+    std::set<std::pair<uint8_t, std::string>> partners;
+    camera->getModeFusionPartners(
+        static_cast<aditof::ModeFusionMethod>(m_fusion_method_selection),
+        static_cast<uint8_t>(m_mode_selection), partners);
+    for (const auto &p : partners) {
+        m_fusion_partners.emplace_back(p.first, m_cameraModesLookup[p.first]);
+    }
+    if (!m_fusion_partners.empty() && !IsValidFusionPair()) {
+        m_dms_second_mode_selection = m_fusion_partners.front().first;
     }
 }
 
@@ -245,6 +262,9 @@ bool ADIMainWindow::PrepareCamera(uint8_t mode) {
     std::vector<aditof::FrameDetails> frameTypes;
 
     const bool fusion = !m_off_line && m_dms_enabled;
+    if (fusion) {
+        UpdateFusionPartners();
+    }
     if (fusion && !IsValidFusionPair()) {
         LOG(ERROR) << "Mode Fusion: the selected modes are not valid for the "
                       "chosen fusion method";
