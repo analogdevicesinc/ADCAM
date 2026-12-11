@@ -384,6 +384,8 @@ def config_window():
     available_modes = []
     primary_dd = None
     second_dd = None
+    # (primary mode, fusion method) the Second Mode options were built for.
+    partners_key = None
 
     # None (off), a FUSION_METHODS key or LENS_SCATTER.
     fusion_method = None
@@ -432,6 +434,15 @@ def config_window():
         # LR invalidation fuses a single mode, so it has no second mode.
         uses_second = fusion and fusion_method != "lrinval"
         uses_lrinval = fusion_method == "lrinval"
+        if loaded and uses_second and \
+                partners_key != (primary_dd.selected, fusion_method):
+            partners_key = (primary_dd.selected, fusion_method)
+            _, partners = camera1.getModeFusionPartners(
+                FUSION_METHODS[fusion_method][1], primary_dd.selected)
+            second_dd.options = sorted(m for m, _ in partners)
+            if second_dd.selected not in second_dd.options:
+                second_dd.selected = (second_dd.options[0]
+                                      if second_dd.options else None)
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 pygame.quit()
@@ -491,12 +502,9 @@ def config_window():
                         primary_dd = Dropdown((30, 158, width - 60, 34),
                                               available_modes, mode_label)
                         primary_dd.selected = start_mode
-                        others = [m for m in available_modes
-                                  if m != start_mode]
-                        second_dd = Dropdown((30, 280, width - 60, 34),
-                                             available_modes, mode_label)
-                        second_dd.selected = (others[0] if others
-                                              else start_mode)
+                        second_dd = Dropdown((30, 280, width - 60, 34), [],
+                                             mode_label)
+                        partners_key = None
                         # Seed each mode's editable params from its config.
                         for m in available_modes:
                             _, pm = camera1.getDepthParamtersMap(m)
@@ -543,16 +551,14 @@ def config_window():
                     load_params_into_inputs(edit_mode)
                     continue
                 if start_btn.collidepoint(p):
+                    if uses_second and second_dd.selected is None:
+                        continue
                     dmin = max(0, min_input.value(0))
                     dmax = max_input.value(dmin + 1)
                     if dmax <= dmin:
                         dmax = dmin + 1
                     sel_mode = primary_dd.selected
                     second_mode = second_dd.selected
-                    # Two LR Frames may use the same mode twice.
-                    if second_mode == sel_mode and fusion_method != "twolr":
-                        alt = [m for m in available_modes if m != sel_mode]
-                        second_mode = alt[0] if alt else sel_mode
                     # Commit edited params into each involved mode's config so
                     # main()'s setMode()/fusion flow applies them.
                     save_inputs_into(edit_mode)
@@ -593,6 +599,11 @@ def config_window():
                 screen.blit(small.render("Second Mode", True, (200, 200, 200)),
                             (30, second_dd.rect.y - 18))
                 second_dd.draw_header(screen, small)
+                if second_dd.selected is None:
+                    screen.blit(small.render(
+                        "No mode can be fused with the primary mode by "
+                        "this method", True, (255, 100, 100)),
+                        (30, second_dd.rect.bottom + 4))
             if uses_lrinval:
                 screen.blit(small.render("LR Invalidation Type", True,
                                          (200, 200, 200)),
@@ -616,7 +627,8 @@ def config_window():
             # Depth-param editor: keep edit_mode valid, then draw the fields for
             # the currently edited mode.
             valid_modes = [primary_dd.selected]
-            if uses_second and second_dd.selected != primary_dd.selected:
+            if uses_second and second_dd.selected not in (
+                    None, primary_dd.selected):
                 valid_modes.append(second_dd.selected)
             if edit_mode not in valid_modes:
                 edit_mode = valid_modes[0]
