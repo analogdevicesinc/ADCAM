@@ -485,7 +485,8 @@ def config_window():
                             mode_res[m] = (md.baseResolutionWidth,
                                            md.baseResolutionHeight)
                             if tof.isLongRangeMode(imager, m,
-                                                   md.numberOfFrequencies):
+                                                   md.numberOfFrequencies,
+                                                   md.processModeFlag):
                                 LONG_RANGE_MODES.add(m)
                         start_mode = available_modes[0]
                         primary_dd = Dropdown((30, 158, width - 60, 34),

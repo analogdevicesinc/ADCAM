@@ -145,12 +145,14 @@ void ADIMainWindow::InitCamera(std::string filePath) {
             if (!modeDetails.isPCM) {
                 const uint8_t mode = modeDetails.modeNumber;
                 const bool longRange = aditof::isLongRangeMode(
-                    imagerType, mode, modeDetails.numberOfFrequencies);
+                    imagerType, mode, modeDetails.numberOfFrequencies,
+                    modeDetails.processModeFlag);
                 if (longRange) {
                     m_long_range_modes.insert(mode);
                 } else if (aditof::isShortRangeMode(
                                imagerType, mode,
-                               modeDetails.numberOfFrequencies)) {
+                               modeDetails.numberOfFrequencies,
+                               modeDetails.processModeFlag)) {
                     m_short_range_modes.insert(mode);
                 }
                 s = s + (longRange ? "Long Range" : "Short Range");
