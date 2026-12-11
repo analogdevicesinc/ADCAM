@@ -427,6 +427,12 @@ class ADIMainWindow {
     bool IsValidFusionPair() const;
 
     /**
+		* @brief Refreshes the Second Mode list from the camera's fusion partners
+		*        of the selected mode and method
+		*/
+    void UpdateFusionPartners();
+
+    /**
 		* @brief True if the chosen fusion method uses a second mode (not LR invalidation)
 		*/
     bool FusionUsesSecondMode() const;
@@ -757,6 +763,8 @@ class ADIMainWindow {
     std::set<uint8_t> m_short_range_modes;
     std::set<uint8_t> m_long_range_modes;
     int32_t m_dms_second_mode_selection = 0;
+    // Second Mode choices: Camera::getModeFusionPartners() of the selected mode.
+    std::vector<std::pair<int, std::string>> m_fusion_partners;
     // aditof::ModeFusionMethod value chosen for Mode Fusion (1 = SR/LR).
     int32_t m_fusion_method_selection = 1;
     // Resolved fusion pair actually programmed (primary = active camera mode);
