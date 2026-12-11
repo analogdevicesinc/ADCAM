@@ -271,8 +271,8 @@ void ADIMainWindow::InitializeTooltips() {
         "value as lrInvalType in the Mode Fusion parameters");
     ADIRegisterTooltip(
         "WizardOnlineDynamicModeSwitchingSecondMode",
-        "Second mode to alternate into; the mode selected above is used "
-        "as the first mode");
+        "Second mode to alternate into; lists the modes the SDK can fuse "
+        "with the mode selected above (the first mode)");
     ADIRegisterTooltip("WizardOnlineLoadConfig",
                        "Load depth processing configuration from JSON file");
     ADIRegisterTooltip(
@@ -1411,11 +1411,11 @@ void ADIMainWindow::ShowStartWizard() {
                         ImGuiExtensions::ADIShowTooltipFor(
                             "WizardOnlineFusionMethod");
                         NewLine(5.0f);
+                        UpdateFusionPartners();
                         if (FusionUsesSecondMode()) {
                             ImGuiExtensions::ADIComboBox(
-                                "Second Mode", "Selected Second Mode",
-                                ImGuiSelectableFlags_None,
-                                m_cameraModesDropDown,
+                                "Second Mode", "No valid second mode",
+                                ImGuiSelectableFlags_None, m_fusion_partners,
                                 &m_dms_second_mode_selection, true);
                             ImGuiExtensions::ADIShowTooltipFor(
                                 "WizardOnlineDynamicModeSwitchingSecondMode");
@@ -1438,9 +1438,9 @@ void ADIMainWindow::ShowStartWizard() {
                                     ? "Select a Short Range or Long Range "
                                       "mode"
                                 : m_fusion_method_selection == 3
-                                    ? "Select two Long Range modes"
-                                    : "Select one Short Range and one Long "
-                                      "Range mode";
+                                    ? "Select a Long Range mode"
+                                    : "Select a mode that has a Short/Long "
+                                      "Range mode of the same resolution";
                             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
                                                "%s", hint);
                         }
