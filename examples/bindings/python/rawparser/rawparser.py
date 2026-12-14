@@ -163,12 +163,13 @@ def cdf_ticks(cdf):
     return [(f, float(np.searchsorted(cdf, max(f, 1e-6)))) for f in (1.0, 0.75, 0.5, 0.25, 0.0)]
 
 def colorize_depth(depth, dmin, dmax):
-    """Map [dmin, dmax] mm across the jet colormap; invalid (0) pixels go to the floor."""
+    """Map [dmin, dmax] mm across the jet colormap; invalid (0) pixels are black."""
     if dmax <= dmin:
         dmax = dmin + 1
     norm = np.clip((depth.astype(np.float32) - dmin) / (dmax - dmin), 0.0, 1.0)
-    norm[depth == 0] = 0.0
-    return jet_rgb(norm)
+    rgb = jet_rgb(norm)
+    rgb[depth == 0] = 0
+    return rgb
 
 def depth_colorbar(height, ticks):
     """RGB panel with a vertical jet colorbar labelled in mm.
