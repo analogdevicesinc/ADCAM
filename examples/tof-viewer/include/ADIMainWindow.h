@@ -44,6 +44,7 @@
 #include <array>
 #include <chrono>
 #include <math.h>
+#include <mutex>
 #include <set>
 
 /**
@@ -664,6 +665,9 @@ class ADIMainWindow {
     int m_start_streaming_pending_frames = 0;
     bool m_start_streaming_offline = false;
     std::string m_offline_filename;
+    // Why the last Open of a saved stream failed; written by InitCamera().
+    std::string m_offline_open_error;
+    std::mutex m_offline_open_error_mutex;
     bool m_stop_pending = false;
     int m_stop_pending_frames = 0;
     std::string m_stop_filepath;

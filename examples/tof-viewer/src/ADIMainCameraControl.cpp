@@ -165,8 +165,27 @@ void ADIMainWindow::InitCamera(std::string filePath) {
             m_cameraModes.emplace_back(i, _cameraModes.at(i));
         }
     } else {
-        // PRB25
-        //camera->setPlaybackFile(filePath);
+        // Read the header and frame index now so a bad file is reported at
+        // Open instead of playback silently not starting.
+        std::string error;
+        uint32_t frameCount = 0;
+        auto playback = std::dynamic_pointer_cast<aditof::PlaybackInterface>(
+            camera->getSensor());
+        if (camera->setPlaybackFile(filePath) != aditof::Status::OK) {
+            error = "Could not open the file.";
+        } else if (camera->setMode(0) != aditof::Status::OK) {
+            error = "Not a valid .adcam recording (bad or missing header).";
+        } else if (!playback ||
+                   playback->getFrameCount(frameCount) != aditof::Status::OK ||
+                   frameCount == 0) {
+            error = "The recording contains no frames.";
+        }
+        if (!error.empty()) {
+            LOG(ERROR) << filePath << ": " << error;
+            std::lock_guard<std::mutex> lock(m_offline_open_error_mutex);
+            m_offline_open_error = error;
+            return;
+        }
     }
     m_cameraWorkerDone = true;
     m_is_open_device = true;
