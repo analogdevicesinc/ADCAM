@@ -338,7 +338,9 @@ class ADIController {
     bool m_fps_ema_initialized = false;
     float m_fps_ema = 0.0f;
     float m_fps_ema_alpha = 0.15f;
-    uint32_t m_preview_rate;
+    // Rate set by setPreviewRate(); m_preview_rate may be throttled below it.
+    std::atomic<uint32_t> m_user_preview_rate{0};
+    std::atomic<uint32_t> m_preview_rate{0};
     uint32_t m_frame_rate;
     uint32_t m_frames_lost = 0;
     uint32_t m_prev_frame_number = -1;
