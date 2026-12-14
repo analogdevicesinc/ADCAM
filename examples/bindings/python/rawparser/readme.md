@@ -20,7 +20,7 @@ Usage:
   from the scene, which are common in long-range modes.
 
 Depth PNGs use the same jet colormap as the pygame streaming example: the range is spread
-across the colormap (invalid pixels at the bottom color) and a colorbar with the min/mid/max
+across the colormap (invalid pixels are black) and a colorbar with the min/mid/max
 depth in mm is drawn next to the image.
 
 A folder with the same name as the raw recording file will be created
