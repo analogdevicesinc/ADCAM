@@ -7,7 +7,9 @@ metadata is saved as a text file.
 
 Recordings made with the RGB camera also give:
 - `rgb_<name>_<n>.jpg`: the RGB image as the depth camera sees it
-- a coloured `.ply`: points take their RGB colour; points hidden from the RGB camera by a nearer surface are black, and points without a colour (no depth, outside the RGB view) are grey, as in the ToF viewer
+- a coloured `.ply`: points take their RGB colour; points hidden from the RGB camera by a nearer surface are black, and points without a colour (outside the RGB view) are grey, as in the ToF viewer
+
+Pixels without depth are left out of the `.ply`.
 
 Usage:
 - put raw recording files in the same directory of the `rawparser.py`
