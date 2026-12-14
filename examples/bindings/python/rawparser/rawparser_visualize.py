@@ -59,6 +59,9 @@ def visualize_ply(file_path):
     
     try:
         point_cloud = o3d.io.read_point_cloud(file_path)
+        # Older rawparser versions wrote invalid pixels as points at the origin
+        point_cloud = point_cloud.select_by_index(
+            np.flatnonzero(np.asarray(point_cloud.points).any(axis=1)))
         
         if not point_cloud.has_points():
             print(f"Error: No points found in {file_path}")
@@ -81,12 +84,20 @@ def visualize_ply(file_path):
             print(f"  Bounding box max: [{max_bound[0]:.2f}, {max_bound[1]:.2f}, {max_bound[2]:.2f}]")
         
         # Visualize
+        # Open3D >= 0.20 falls back to an invisible offscreen window and run() never returns
+        if sys.platform.startswith('linux') and not (os.environ.get('DISPLAY') or
+                                                     os.environ.get('WAYLAND_DISPLAY')):
+            print("Error: No display (DISPLAY / WAYLAND_DISPLAY not set) to show the point cloud")
+            return False
+
         print(f"Visualizing point cloud.")
         print("Close the window or press 'Q' to continue...")
         
         # Create visualizer with custom settings
         vis = o3d.visualization.Visualizer()
-        vis.create_window(window_name=os.path.basename(file_path), width=1200, height=900)
+        if not vis.create_window(window_name=os.path.basename(file_path), width=1200, height=900):
+            print("Error: Could not open a 3D window")
+            return False
         vis.add_geometry(point_cloud)
         
         # Set point size to 1
@@ -321,7 +332,8 @@ def visualize_directory(directory, view_mode='metadata'):
         print(f"\n{'=' * 60}")
         print(f"POINT CLOUD")
         print(f"{'=' * 60}")
-        visualize_ply(pointcloud_file)
+        if not visualize_ply(pointcloud_file):
+            return False
     
     print("\n" + "=" * 60)
     print("Visualization complete!")
