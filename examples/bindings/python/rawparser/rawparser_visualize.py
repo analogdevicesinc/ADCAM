@@ -134,10 +134,13 @@ def visualize_directory(directory, view_mode='metadata'):
     Args:
         directory: Path to directory containing files
         view_mode: What to display - 'metadata', 'png', or 'pointcloud' (default: 'metadata')
+
+    Returns:
+        False if the directory or the requested files are missing
     """
     if not os.path.isdir(directory):
         print(f"Error: Directory not found: {directory}")
-        return
+        return False
     
     # New behavior: auto-detect and show first of each type
     print(f"\nScanning directory: {directory}")
@@ -187,7 +190,7 @@ def visualize_directory(directory, view_mode='metadata'):
     
     if not files_to_show:
         print(f"\nNo data files found in {directory}")
-        return
+        return False
     
     print(f"\nDisplaying {len(files_to_show)} file(s)...\n")
     
@@ -196,17 +199,17 @@ def visualize_directory(directory, view_mode='metadata'):
         files_to_show = [(ft, fp) for ft, fp in files_to_show if ft == 'metadata']
         if not files_to_show:
             print("No metadata files to display")
-            return
+            return False
     elif view_mode == 'png':
         files_to_show = [(ft, fp) for ft, fp in files_to_show if ft in ['ab', 'depth', 'conf']]
         if not files_to_show:
             print("No PNG files to display")
-            return
+            return False
     elif view_mode == 'pointcloud':
         files_to_show = [(ft, fp) for ft, fp in files_to_show if ft == 'pointcloud']
         if not files_to_show:
             print("No point cloud files to display")
-            return
+            return False
     
     # Collect images for combined display
     images_dict = {}
@@ -308,7 +311,7 @@ def visualize_directory(directory, view_mode='metadata'):
                     print("\nInterrupted by user")
                     cv.destroyWindow(window_name)
                     cv.waitKey(1)
-                    return
+                    return True
                 
                 cv.destroyWindow(window_name)
                 cv.waitKey(1)  # Process the destroy event
@@ -323,6 +326,7 @@ def visualize_directory(directory, view_mode='metadata'):
     print("\n" + "=" * 60)
     print("Visualization complete!")
     print("=" * 60)
+    return True
 
 
 def main():
@@ -358,7 +362,8 @@ Examples:
     print("=" * 60)
     
     try:
-        visualize_directory(args.directory, args.view)
+        if not visualize_directory(args.directory, args.view):
+            sys.exit(1)
     except KeyboardInterrupt:
         print("\n\nVisualization interrupted by user.")
         sys.exit(0)
