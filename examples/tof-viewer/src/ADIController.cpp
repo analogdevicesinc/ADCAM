@@ -173,7 +173,9 @@ void ADIController::enqueueFrameWithOverflowPolicy(
         // never reaches 1, which would switch captureFrames() into
         // request-driven mode and stall the SDK pipeline.
         uint32_t throttled = (m_preview_rate * 95) / 100;
-        setPreviewRate(m_frame_rate, std::max(throttled, 2u));
+        m_preview_rate = std::max(throttled, 2u);
+        LOG(INFO) << "Viewer behind, display rate throttled to "
+                  << m_preview_rate << " FPS";
         std::shared_ptr<aditof::Frame> droppedFrame;
         m_queue.try_dequeue(droppedFrame);
         m_frames_lost++;
@@ -262,11 +264,13 @@ void ADIController::captureFrames() {
 
         if (!shouldDropFrame(m_frame_counter)) {
             enqueueFrameWithOverflowPolicy(frame);
-        } else if (m_preview_rate < m_frame_rate &&
+        } else if (m_preview_rate < m_user_preview_rate &&
                    m_queue.size() < ADI_CONTROLLER_MAX_FRAME_QUEUE_SIZE / 2) {
             // Viewer is keeping up (queue below half): recover immediately
-            // back to the configured frame rate.
-            setPreviewRate(m_frame_rate, m_frame_rate);
+            // back to the rate set with setPreviewRate() (e.g. Preview).
+            m_preview_rate = m_user_preview_rate.load();
+            LOG(INFO) << "Display rate restored to " << m_preview_rate
+                      << " FPS";
         }
 
         m_frameRequested = false;
@@ -352,6 +356,7 @@ aditof::Status ADIController::setPreviewRate(uint32_t frameRate,
         LOG(ERROR) << "Frame rate and preview rate cannot be zero.";
         return aditof::Status::GENERIC_ERROR;
     }
+    m_user_preview_rate = previewRate;
     m_preview_rate = previewRate;
     m_frame_rate = frameRate;
 
