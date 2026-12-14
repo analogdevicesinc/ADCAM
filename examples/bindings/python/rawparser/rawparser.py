@@ -58,15 +58,19 @@ def safe_join(*args):
 
 def parse_frame_range(range_str):
     """
-    Accepts range_str (e.g. '30', '30-', '30-40') and total_frames.
-    Returns (start, end) inclusive.
+    Accepts range_str 'N' (just N), 'N-' (N to the last frame) or 'N-M'.
+    Returns (start, end) inclusive; end is None for 'N-'.
     """
 
-    match = re.fullmatch(r'(\d+)(?:-(\d*)?)?', range_str)
+    match = re.fullmatch(r'(\d+)(-(\d*))?', range_str)
     if not match:
         raise ValueError(f"Invalid frame range: {range_str}")
     start = int(match.group(1))
-    end = int(match.group(2)) if match.group(2) else None
+    if match.group(2) is None:
+        return start, start
+    end = int(match.group(3)) if match.group(3) else None
+    if end is not None and end < start:
+        raise ValueError(f"Invalid frame range: {range_str} (end before start)")
     return start, end
 
 def generate_metadata(metadata, directory, base_filename, index, width, height):
