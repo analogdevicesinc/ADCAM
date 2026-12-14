@@ -5,6 +5,7 @@ flatbuffers
 jax
 ml-dtypes
 numpy
+open3d
 opencv-contrib-python
 opencv-python
 opt-einsum
