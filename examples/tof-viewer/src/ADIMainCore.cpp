@@ -853,17 +853,21 @@ void ADIMainWindow::Render() {
                 }
 
                 auto camera = GetActiveCamera();
-                if (camera != nullptr) {
+                if (camera == nullptr) {
+                    LOG(ERROR) << "Camera not initialized!";
+                } else if (camera->setPlaybackFile(m_offline_filename) !=
+                           aditof::Status::OK) {
+                    std::lock_guard<std::mutex> lock(
+                        m_offline_open_error_mutex);
+                    m_offline_open_error = "Could not open the file.";
+                } else {
                     m_offline_change_frame = true;
-                    camera->setPlaybackFile(m_offline_filename);
                     m_off_line_frame_index = 0;
                     m_expanded_pane = FramePane::None;
                     m_view_selection_changed = m_view_selection;
                     m_is_playing = true;
                     m_ini_params.clear();
                     m_ini_by_mode.clear();
-                } else {
-                    LOG(ERROR) << "Camera not initialized!";
                 }
             } else {
                 // Online mode: live camera streaming
@@ -1234,6 +1238,11 @@ void ADIMainWindow::ShowStartWizard() {
                 LOG(INFO) << "Load File selected: " << fs;
 
                 if (!fs.empty()) {
+                    {
+                        std::lock_guard<std::mutex> lock(
+                            m_offline_open_error_mutex);
+                        m_offline_open_error.clear();
+                    }
 
                     //RefreshDevices();
 
@@ -1281,6 +1290,17 @@ void ADIMainWindow::ShowStartWizard() {
                 setIsWorking(false);
             }
             ImGuiExtensions::ADIShowTooltipFor("WizardOfflineClose");
+            {
+                std::lock_guard<std::mutex> lock(m_offline_open_error_mutex);
+                if (!m_offline_open_error.empty()) {
+                    NewLine(5.0f);
+                    ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + 400);
+                    ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+                                       "Cannot open %s: %s", fileName.c_str(),
+                                       m_offline_open_error.c_str());
+                    ImGui::PopTextWrapPos();
+                }
+            }
             if (m_is_open_device) {
                 NewLine(5.0f);
                 ImGui::Text("File selected");
