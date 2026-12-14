@@ -1,5 +1,5 @@
 var searchData=
 [
-  ['network',['NETWORK',['../namespaceaditof.html#a202111f7eb87942db60ceda05a4a74d2a25835188a2355e9530d3a10fcbe4c65b',1,'aditof']]],
-  ['nvm_5fwrite_5fcomplete',['NVM_WRITE_COMPLETE',['../namespaceaditof.html#a320673d4700814b3be0f55bc2efcf9d6a034df882876546238a57de1e9083439a',1,'aditof']]]
+  ['lensscatter_0',['LensScatter',['../namespaceaditof.html#a95b6a22fa2ff5f7bf7a47eb7ddb99603a7f29350f7d13648abbdc7b0fa38e9d81',1,'aditof']]],
+  ['lrinvalidation_1',['LrInvalidation',['../namespaceaditof.html#ab2dd0dd6b464e3e4980f150b545d72a9a8410df0f8a26a8ec7b91b91a08a8f4aa',1,'aditof']]]
 ];

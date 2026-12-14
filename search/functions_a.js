@@ -1,7 +1,8 @@
 var searchData=
 [
-  ['readnextframe',['readNextFrame',['../classaditof_1_1_frame_handler.html#aeba48b6ed1310f754c7754ea07403af5',1,'aditof::FrameHandler']]],
-  ['readserialnumber',['readSerialNumber',['../classaditof_1_1_camera.html#a9b80808331729bbf7633940a87124844',1,'aditof::Camera']]],
-  ['requestframe',['requestFrame',['../classaditof_1_1_camera.html#ab75365d7d872f7cd25dacad6d6e837ba',1,'aditof::Camera']]],
-  ['resetdepthprocessparams',['resetDepthProcessParams',['../classaditof_1_1_camera.html#aa3e352e5f7eed1555099050b6acdf733',1,'aditof::Camera']]]
+  ['open_0',['open',['../classaditof_1_1_depth_sensor_interface.html#a6a5a42f35a05a3db9f8a8b8b2a7229da',1,'aditof::DepthSensorInterface']]],
+  ['operator_21_3d_1',['operator!=',['../namespaceaditof.html#a939278047635d706123e6a60dd2b1329',1,'aditof::operator!=(const FrameDataDetails &amp;lhs, const FrameDataDetails &amp;rhs)'],['../namespaceaditof.html#ae738ee4af66432ccded73edd4db8084a',1,'aditof::operator!=(const FrameDetails &amp;lhs, const FrameDetails &amp;rhs)']]],
+  ['operator_3c_3c_2',['operator&lt;&lt;',['../namespaceaditof.html#a6fb1753e835ed66a95cd823b40435fcf',1,'aditof::operator&lt;&lt;(std::ostream &amp;o, const struct Metadata &amp;meta)'],['../namespaceaditof.html#abb6a2ac1078d237fc7d263b2e923ed9a',1,'aditof::operator&lt;&lt;(std::ostream &amp;os, aditof::Status status)'],['../namespaceaditof.html#aaf057e0d1e142009b743a454f7db1918',1,'aditof::operator&lt;&lt;(std::ostream &amp;os, aditof::Adsd3500Status status)'],['../namespaceaditof.html#aa8db490ffcda287d8fc03f6c377354fa',1,'aditof::operator&lt;&lt;(std::ostream &amp;o, const DepthSensorModeDetails &amp;a)']]],
+  ['operator_3d_3',['operator=',['../classaditof_1_1_frame.html#a5dc234361e00c65e15a7e9ad87ebfabd',1,'aditof::Frame::operator=(const Frame &amp;op)'],['../classaditof_1_1_frame.html#a7d8a13df7ef06002286939026395dfc1',1,'aditof::Frame::operator=(Frame &amp;&amp;) noexcept'],['../classaditof_1_1_system.html#a46e8518ed77da32fc2c7cfd79c69a477',1,'aditof::System::operator=()'],['../classaditof_1_1_frame_handler.html#ad27a72c157312b7a58ad2aafb46c7f06',1,'aditof::FrameHandler::operator=()']]],
+  ['operator_3d_3d_4',['operator==',['../namespaceaditof.html#a70fe4aa01fa4883a9a99923f05a8c78f',1,'aditof::operator==(const FrameDataDetails &amp;lhs, const FrameDataDetails &amp;rhs)'],['../namespaceaditof.html#a97c587b8680a540b690b4626d1206ce6',1,'aditof::operator==(const FrameDetails &amp;lhs, const FrameDetails &amp;rhs)']]]
 ];

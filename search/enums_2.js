@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['imagertype',['ImagerType',['../namespaceaditof.html#a6678e35b423629a2de13db733ddfcd50',1,'aditof']]]
+  ['depthalgorithm_0',['DepthAlgorithm',['../namespaceaditof.html#a95b6a22fa2ff5f7bf7a47eb7ddb99603',1,'aditof']]]
 ];

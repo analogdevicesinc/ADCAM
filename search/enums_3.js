@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['status',['Status',['../namespaceaditof.html#a44f136ae2a9a546362d75a5d73443da9',1,'aditof']]]
+  ['imagertype_0',['ImagerType',['../namespaceaditof.html#a6678e35b423629a2de13db733ddfcd50',1,'aditof']]]
 ];
