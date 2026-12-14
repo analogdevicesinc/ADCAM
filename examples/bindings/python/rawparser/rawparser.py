@@ -254,10 +254,12 @@ def generate_pcloud(xyz_frame, directory, base_filename, index, height, width, x
     # using numpy directly — pc.transform() is broken in open3d 0.18.0
     xyz_frame[:, 1] *= -1
     xyz_frame[:, 2] *= -1
+    # Invalid pixels have z == 0; leave them out instead of piling them up at the origin
+    valid_xyz = xyz_frame[:, 2] != 0
     point_cloud = o3d.geometry.PointCloud()
-    point_cloud.points = o3d.utility.Vector3dVector(xyz_frame)
+    point_cloud.points = o3d.utility.Vector3dVector(xyz_frame[valid_xyz])
     if xyz_color is not None:
-        rgba = np.asarray(xyz_color, dtype=np.uint8).reshape(-1, 4)
+        rgba = np.asarray(xyz_color, dtype=np.uint8).reshape(-1, 4)[valid_xyz]
         # Grey where the point has no colour, black where the RGB camera
         # cannot see it (A is the XYZColorStatus), as in the ToF viewer
         colors = np.full((rgba.shape[0], 3), 0.5)
