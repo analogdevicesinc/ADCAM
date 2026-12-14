@@ -1296,7 +1296,7 @@ void ADIMainWindow::ShowStartWizard() {
 #pragma region WizardOnline
         ImGuiExtensions::ADIComboBox(
             "Camera", "(No available devices)", ImGuiComboFlags_None,
-            m_connected_devices, &m_selected_device_index, m_is_open_device);
+            m_connected_devices, &m_selected_device_index, !m_is_open_device);
         //If a device is found, then set the first one found
         if (!m_connected_devices.empty() && m_selected_device_index == -1) {
             m_selected_device_index = 0;
