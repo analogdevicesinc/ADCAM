@@ -267,22 +267,6 @@ def generate_pcloud(xyz_frame, directory, base_filename, index, height, width, x
         point_cloud.colors = o3d.utility.Vector3dVector(colors)
     o3d.io.write_point_cloud(safe_join(directory, f'pointcloud_{base_filename}_{index}{PLY_EXT}'), point_cloud)
 
-def generate_vid(main_dir, base_filename, processed_frames, width, height):
-    vid_dir = safe_join(main_dir, f'vid_{base_filename}')
-    make_dir(vid_dir)
-    video_path = safe_join(vid_dir, f'vid_{base_filename}.mp4')
-    video = cv.VideoWriter(video_path, cv.VideoWriter_fourcc(*"mp4v"), 10, (width * 2, height))
-    for i in processed_frames:
-        frame_dir = safe_join(main_dir, f"{base_filename}_{i}")
-        depth_img = cv.imread(safe_join(frame_dir, f'depth_{base_filename}_{i}{PNG_EXT}'))
-        ab_img = cv.imread(safe_join(frame_dir, f'ab_{base_filename}_{i}{PNG_EXT}'))
-        if depth_img is None or ab_img is None:
-            continue
-        new_img = cv.hconcat([depth_img, ab_img])
-        new_img = cv.resize(new_img, (width * 2, height))
-        video.write(new_img)
-    video.release()
-
 def main():
     parser = argparse.ArgumentParser(
         description='Script to parse a raw file and extract different frame data')
@@ -451,7 +435,6 @@ def main():
         if frame_idx > end_frame:
             break
 
-    frame_idx = frame_idx - 1  # Adjust for last increment
     print(f"\nProcessed frames.")
 
     camera1.stop()
