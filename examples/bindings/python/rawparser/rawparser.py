@@ -69,12 +69,13 @@ def parse_frame_range(range_str):
     end = int(match.group(2)) if match.group(2) else None
     return start, end
 
-def generate_metadata(metadata, directory, base_filename, index):
+def generate_metadata(metadata, directory, base_filename, index, width, height):
     meta_path = safe_join(directory, f'metadata_{base_filename}_{index}.txt')
     with open(meta_path, 'w') as outfile:
         outfile.writelines(f'Metadata for frame {index}:\n')
-        outfile.writelines(f'frameWidth: {metadata.width}\n')
-        outfile.writelines(f'frameHeight: {metadata.height}\n')
+        # metadata.width/height is the sensor size before rotation, so use the frame's size
+        outfile.writelines(f'frameWidth: {width}\n')
+        outfile.writelines(f'frameHeight: {height}\n')
         outfile.writelines(f'outputconfig: {metadata.outputConfiguration}\n')
         outfile.writelines(f'depthPhaseBits: {metadata.bitsInDepth}\n')
         outfile.writelines(f'ABBits: {metadata.bitsInAb}\n')
@@ -376,7 +377,8 @@ def main():
         status = frame.getDetails(frameDetails)
 
         str_frame_idx = str(frame_idx).zfill(6)
-        generate_metadata(metadata, frame_dir, base_filename, str_frame_idx)
+        generate_metadata(metadata, frame_dir, base_filename, str_frame_idx,
+                          frameDetails.width, frameDetails.height)
 
         # Build a list of available frame types
         available_types = [detail.type for detail in frameDetails.dataDetails]
