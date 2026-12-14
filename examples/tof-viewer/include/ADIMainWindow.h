@@ -843,7 +843,7 @@ class ADIMainWindow {
     int m_ini_radio_sel = 0;
     bool m_use_modified_ini_params;
 
-    bool m_offline_save_all_frames;
+    bool m_offline_save_all_frames = false;
     std::vector<float> m_depth_line_values;
     std::vector<std::pair<float, float>> m_depthLine;
     bool m_flash_main_window = false;
