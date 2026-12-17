@@ -33,8 +33,8 @@ var searchData=
   ['invalidphasevalue_30',['invalidPhaseValue',['../structaditof_1_1_metadata.html#acd004f2785c77e8f055817c173ca4cff',1,'aditof::Metadata']]],
   ['isadtf3066longrangemode_31',['isAdtf3066LongRangeMode',['../namespaceaditof.html#afe036531e60146233f432bc8029ac2fb',1,'aditof']]],
   ['isadtf3066shortrangemode_32',['isAdtf3066ShortRangeMode',['../namespaceaditof.html#ae91b9891c558604d0484487bf5e0b0dd',1,'aditof']]],
-  ['islongrangemode_33',['isLongRangeMode',['../namespaceaditof.html#ad62985134f295aef60865b803ad5c0d6',1,'aditof']]],
+  ['islongrangemode_33',['isLongRangeMode',['../namespaceaditof.html#a0df83c6490288504e7f5c6f3207222af',1,'aditof']]],
   ['ispcm_34',['isPCM',['../structaditof_1_1_depth_sensor_mode_details.html#a93749dffafff556003a0cb9ab43beb26',1,'aditof::DepthSensorModeDetails']]],
   ['israwbypass_35',['isRawBypass',['../structaditof_1_1_depth_sensor_mode_details.html#a4efd32533eb0ba5ced37df1cd31151e2',1,'aditof::DepthSensorModeDetails']]],
-  ['isshortrangemode_36',['isShortRangeMode',['../namespaceaditof.html#abf03ec9115779bc780846aa3566eb5bf',1,'aditof']]]
+  ['isshortrangemode_36',['isShortRangeMode',['../namespaceaditof.html#a7df7962a203e48d34c467f128c46e88b',1,'aditof']]]
 ];

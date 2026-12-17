@@ -147,6 +147,8 @@ Public Attributes</h2></td></tr>
 <tr class="memdesc:a4efd32533eb0ba5ced37df1cd31151e2"><td class="mdescLeft">&#160;</td><td class="mdescRight">set to true if the mode is raw bypass (unprocessed sensor data)  <br /></td></tr>
 <tr class="memitem:aa260d349f95dce5509df655af3f8eb1c" id="r_aa260d349f95dce5509df655af3f8eb1c"><td class="memItemLeft"><a class="el" href="structaditof_1_1_driver_configuration.html">DriverConfiguration</a>&#160;</td><td class="memItemRight"><a class="el" href="#aa260d349f95dce5509df655af3f8eb1c">driverConfiguration</a></td></tr>
 <tr class="memdesc:aa260d349f95dce5509df655af3f8eb1c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Stores the content of a frame.  <br /></td></tr>
+<tr class="memitem:a772671d70d1e2bf721cf6aa4c1e2ee2a" id="r_a772671d70d1e2bf721cf6aa4c1e2ee2a"><td class="memItemLeft">uint8_t&#160;</td><td class="memItemRight"><a class="el" href="#a772671d70d1e2bf721cf6aa4c1e2ee2a">processModeFlag</a></td></tr>
+<tr class="memdesc:a772671d70d1e2bf721cf6aa4c1e2ee2a"><td class="mdescLeft">&#160;</td><td class="mdescRight">ProcessModeFlag from the CCB mode map table (see <a class="el" href="namespaceaditof.html#a8218d09b1f164b183bd28946d650cae8" title="ProcessModeFlag values of the CCB mode map table.">CcbProcessMode</a>); 0 when the mode is not read from the CCB.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Describes the type of entire frame that a depth sensor can capture and transmit. </p>
@@ -384,6 +386,24 @@ Public Attributes</h2></td></tr>
 <p>Index of two possbile values sensor values (8bit, 12/16bit). </p>
 
 <p class="definition">Definition at line <a class="el" href="sensor__definitions_8h_source.html#l00152">152</a> of file <a class="el" href="sensor__definitions_8h_source.html">sensor_definitions.h</a>.</p>
+
+</div>
+</div>
+<a id="a772671d70d1e2bf721cf6aa4c1e2ee2a" name="a772671d70d1e2bf721cf6aa4c1e2ee2a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a772671d70d1e2bf721cf6aa4c1e2ee2a">&#9670;&#160;</a></span>processModeFlag</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint8_t aditof::DepthSensorModeDetails::processModeFlag</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>ProcessModeFlag from the CCB mode map table (see <a class="el" href="namespaceaditof.html#a8218d09b1f164b183bd28946d650cae8" title="ProcessModeFlag values of the CCB mode map table.">CcbProcessMode</a>); 0 when the mode is not read from the CCB. </p>
+
+<p class="definition">Definition at line <a class="el" href="sensor__definitions_8h_source.html#l00198">198</a> of file <a class="el" href="sensor__definitions_8h_source.html">sensor_definitions.h</a>.</p>
 
 </div>
 </div>
